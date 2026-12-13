@@ -1,25 +1,31 @@
-# Multi-Floor SLAM
+# multi-floor slam
 
-Online multi-floor 2D LiDAR SLAM with floor identification, written from scratch in C++/Eigen and integrated with ROS 2 Jazzy.
+for robots that keep forgetting which floor they're on. relatable.
 
-## Goals
-- Own scan matching (ICP), 2D and 4-DoF pose-graph optimization (Gauss-Newton / Levenberg-Marquardt)
-- Online floor-change detection and fusion of per-floor maps
-- Floor identification, including visually identical floors
-- Low-cost hardware: 2D LiDAR (RPLidar) + IMU
-- Benchmarks against KISS-ICP, slam_toolbox, RTAB-Map and StrataSLAM
+2D LiDAR SLAM that works across floors and figures out which floor it's on, written from scratch in C++ with Eigen.
+ROS 2 Jazzy on top.
 
-## Layout
-- `core/` – ROS-independent C++ library (Eigen only) with unit tests
-- `ros2/` – ROS 2 Jazzy packages (planned)
-- `sim/` – Gazebo multi-floor worlds (planned)
-- `docs/` – design notes
+## the goals
 
-## Build (core)
+- my own scan matching (ICP) and pose-graph optimization (Gauss-Newton / Levenberg-Marquardt), 2D and 4-DoF
+- notice when the robot changes floor, and keep one map per floor
+- tell floors apart, even when they look exactly the same (looking at you, every office building)
+- cheap hardware: a 2D LiDAR (RPLidar) and an IMU
+- compare against KISS-ICP, slam_toolbox, RTAB-Map and StrataSLAM
+
+## where stuff is
+
+- `core/`: the C++ library, no ROS, just Eigen, with tests
+- `ros2/`: ROS 2 packages (later)
+- `sim/`: Gazebo worlds with floors (later)
+- `docs/`: design notes
+
+## build
+
 ```bash
 cmake -S core -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
-See [ROADMAP.md](ROADMAP.md) and [PROGRESS.md](PROGRESS.md).
+roadmap: [ROADMAP.md](ROADMAP.md), progress: [PROGRESS.md](PROGRESS.md).
