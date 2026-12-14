@@ -11,6 +11,7 @@ Lines are flushed as they are written, so the files are usable after a kill.
 ros2 run mfslam_ros trajectory_recorder.py --ros-args -p output_dir:=/tmp/run
 """
 
+import collections
 import os
 
 import rclpy
@@ -37,6 +38,11 @@ class Recorder(Node):
         self.floors = open(os.path.join(out, 'floors.csv'), 'w')
         self.last_t = None
         self.count = 0
+        self.failed = 0
+        # Ground truth arrives as fast as the odometry TF: look TF up a bit
+        # later, once it has caught up.
+        self.delay = self.declare_parameter('lookup_delay', 0.3).value
+        self.queue = collections.deque()
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -44,7 +50,9 @@ class Recorder(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(Int32, 'mfslam/floor', self.on_floor, latched)
-        self.create_timer(10.0, lambda: self.get_logger().info(f'{self.count} poses recorded'))
+        self.create_timer(0.05, self.process)
+        self.create_timer(10.0, lambda: self.get_logger().info(
+            f'{self.count} poses recorded, {self.failed} TF lookups failed'))
         self.get_logger().info(f'recording to {out}')
 
     @staticmethod
@@ -52,15 +60,25 @@ class Recorder(Node):
         return f'{t:.9f} {p.x:.6f} {p.y:.6f} {p.z:.6f} {q.x:.9f} {q.y:.9f} {q.z:.9f} {q.w:.9f}\n'
 
     def on_gt(self, msg):
-        stamp = Time.from_msg(msg.header.stamp)
-        t = stamp.nanoseconds * 1e-9
+        t = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
         if self.last_t is not None and t - self.last_t < self.min_period:
             return
+        self.last_t = t
+        self.queue.append(msg)
+
+    def process(self):
+        now = self.get_clock().now().nanoseconds * 1e-9
+        while self.queue and Time.from_msg(self.queue[0].header.stamp).nanoseconds * 1e-9 <= now - self.delay:
+            self.record(self.queue.popleft())
+
+    def record(self, msg):
+        stamp = Time.from_msg(msg.header.stamp)
+        t = stamp.nanoseconds * 1e-9
         try:
             tf = self.tf_buffer.lookup_transform(self.map_frame, self.base_frame, stamp, Duration(seconds=0))
         except TransformException:
-            return  # SLAM not running yet, or TF not up to this time
-        self.last_t = t
+            self.failed += 1  # SLAM not running yet, or no TF at this time
+            return
         self.est.write(self.line(t, tf.transform.translation, tf.transform.rotation))
         self.gt.write(self.line(t, msg.pose.pose.position, msg.pose.pose.orientation))
         self.est.flush()
