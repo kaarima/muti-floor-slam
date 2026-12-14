@@ -5,7 +5,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libeigen3-dev cmake g++
+      # A third-party repo on the runner image can fail `apt-get update`
+      # (seen: 403 from packages.microsoft.com); the Ubuntu indexes still update.
+      - run: (sudo apt-get update || true) && sudo apt-get install -y libeigen3-dev cmake g++
       - run: ./scripts/fetch_datasets.sh || echo "datasets unavailable, the benchmark test will be skipped"
       - run: cmake -S core -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build -j
