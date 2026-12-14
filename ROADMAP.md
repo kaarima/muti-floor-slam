@@ -22,7 +22,7 @@ Work top to bottom. Each item should end with code that builds and tests that pa
 - [x] Floor-change detection (IMU/barometer-like z signal, stairs/elevator events)
 - [x] Per-floor submaps and inter-floor constraints
 - [x] Online floor fusion
-- [ ] Floor identification (place recognition across floors, identical-floor disambiguation)
+- [x] Floor identification (place recognition across floors, identical-floor disambiguation)
 
 ## M4 – ROS 2 Jazzy
 - [ ] `ros2/mfslam_ros` package wrapping `core` (scan + IMU in, map + TF out)

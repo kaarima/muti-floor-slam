@@ -68,13 +68,45 @@
   Stairs with a 1.7 m / 20 deg odometry slip: fused by appearance, final error
   6 mm, floor maps within 3.5 cm / 16 cm.
 
+## Floor identification (`floor_identifier.hpp`)
+- Question answered: which mapped floor is the robot on, without trusting
+  that it started on a known floor or that every transition was detected
+  (kidnapped start, barometer trouble).
+- Discrete Bayes filter over the known floors:
+  - transition with height change dz: P(f' | f, dz) ~ N(h(f') - h(f) - dz, 0.4 m);
+    no pair of floors fits -> "inconsistent" (new floor or wrong map), reset;
+  - appearance: each floor gets a score, the fraction of scan points its map
+    explains within 10 cm after ICP. Pose hypotheses come from Scan Context on
+    all floors and are pooled; every floor is scored at every hypothesis
+    against its whole map (all floors share the building frame). Only scans
+    that some floor explains >= 93 % update the belief; floors more than 0.03
+    below the best are multiplied by sqrt(0.5);
+  - a 1e-3 leak per update keeps every floor possible.
+- Two designs that failed first:
+  1. "verified match or not" per floor: on identical floors the verification
+     threshold decided at random and the belief random-walked to 0.65 on a
+     wrong floor;
+  2. per-floor retrieval only: a floor whose own Scan Context retrieval missed
+     the place scored 0 and was penalised for nothing.
+- Scan Context needed dilation (one ring, one sector): in the 2 m corridor a
+  0.25 m lateral offset pushed same-place distances to ~0.5. With dilation:
+  median 0.13, ranking AUC 0.97 (was 0.78). This also raised loop closures
+  in the single-floor tests (36 -> 42 appearance only, 47 -> 64 with prior,
+  still 0 wrong).
+- Results: 3 floors with different furniture, kidnapped robot driving the
+  corridor out and back: right floor at 0.98-0.997 (also with the map built
+  by MultiFloorSlam), a wrong floor never above 0.44 on the way. 3 identical
+  floors: stays ambiguous (max 0.37); after "+3.1 m" floors {1, 2} remain,
+  after "-5.9 m" floor 0 at probability 1.
+
 ## Known limitations
 - Floor 2 in the test is only driven out and back along a 27 m corridor where
   ICP is degenerate along the axis; it drifts up to ~0.2 m. Weighting the
   keyframe odometry edges with the ICP Hessian (instead of a fixed matrix)
   should help.
-- Floor identity relies on the barometer. A floor reached without a detected
-  transition, or a failed barometer, would be mislabelled. This is the job of
-  the next item (appearance-based floor identification with identical-floor
-  disambiguation).
+- `FloorIdentifier` is not wired into `MultiFloorSlam` yet: it runs next to
+  it (kidnapped start, cross-check of the barometric labels). Using it inside
+  needs map saving/loading (a start on a previously mapped building).
+- Floor scoring assumes all floors are in one frame and roughly aligned
+  vertically (true for maps built by `MultiFloorSlam`).
 - Nothing here has seen real sensor data yet.

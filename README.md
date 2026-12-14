@@ -45,6 +45,7 @@ optimize any 2D g2o file:
 - single-floor 2D SLAM (`mfslam::Slam2D`): ICP scan-to-map tracking, Scan Context loop closure, robust pose-graph back-end, occupancy grid export (ROS map_server format)
 - multi-floor SLAM (`mfslam::MultiFloorSlam`): barometric floor-change detection (elevator / stairs), one 4-DoF (x, y, z, yaw) pose graph for the whole building, a map per floor, relocalisation and fusion when coming back to a floor
 - works on a simulated building with three identical floors: right floor for every keyframe, no mix-ups, 3-5 cm error
+- floor identification (`mfslam::FloorIdentifier`): "which floor am I on?" for a kidnapped robot, from appearance + elevator/stairs height changes. On identical floors it stays honestly unsure until the height changes settle it
 - ~2-4 cm trajectory error on the synthetic office floor, with wheel odometry that drifts ~2 m
 - my solver hits the same optimum as an independent scipy solver on the standard g2o datasets
 

@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-14 (part 7)
+- Done: M3 – floor identification. M3 complete.
+  - `FloorIdentifier`: Bayes filter over mapped floors. Transitions via height change; appearance via per-floor "fraction of the scan explained" at pooled Scan Context hypotheses; consistent-within-margin floors are not penalised, so identical floors stay ambiguous. `addFromSlam()` builds it from a `MultiFloorSlam` map.
+  - Scan Context bins are dilated (one ring, one sector): much more robust to small offsets.
+  - `LoopDetector::add()` (database without search).
+- Results: distinct floors (furniture differs): right floor at 0.98-0.997, wrong floors never above 0.44. Identical floors: max 0.37 while driving; "+3.1 m then -5.9 m" resolves to floor 0 with probability 1. Loop closures in the single-floor tests up 36 -> 42 / 47 -> 64 with 0 wrong.
+- Decisions: two earlier evidence models failed (binary match per floor random-walked on identical floors; per-floor retrieval penalised floors for retrieval misses) - written up in `docs/m3-multi-floor.md`.
+- Not done: the identifier runs next to `MultiFloorSlam`, not inside it (needs map save/load for a start in a mapped building).
+- Next: corridor-aware keyframe edge information (ICP Hessian) to fix the remaining corridor drift, map save/load, then M4 (ROS 2 wrapper).
+
 ## 2026-12-14 (part 6)
 - Done: M3 – per-floor submaps, inter-floor constraints, online floor fusion.
   - `MultiFloorSlam`: one 4-DoF graph for the building; per-floor keyframes, loop detectors and local maps; InterFloor edges at transitions (odometry planar, barometric dz); relocalisation on arrival; fusion by appearance when that fails, with segment re-anchoring and repair of a wrong transition edge.
