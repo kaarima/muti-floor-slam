@@ -1814,7 +1814,7 @@
         <child>platform</child>
         <axis>
           <xyz>0 0 1</xyz>
-          <limit><lower>0</lower><upper>6.50</upper><effort>100000</effort><velocity>1.0</velocity></limit>
+          <limit><lower>-0.2</lower><upper>6.50</upper><effort>100000</effort><velocity>1.0</velocity></limit>
         </axis>
       </joint>
       <!-- Platform speed in m/s on /lift/cmd_vel (gz.msgs.Double); the tour closes

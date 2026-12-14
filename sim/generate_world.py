@@ -34,6 +34,11 @@ SHAFT = (0.25, 6.25, 1.75, 7.75)       # lift opening in the slabs
 PLATFORM_THICKNESS = 0.1   # top flush with the floor at every level (the ground has a pit)
 PLATFORM_GAP = 0.01        # between platform and shaft edge
 GROUND_MARGIN = 5.0        # ground slab around the building footprint
+# The lift joint's lower limit sits below floor 0 (0 m). DART does not apply a
+# velocity (servo) command to a joint that rests on a position limit, and
+# gravity keeps the platform pressed on it: with the limit at 0 the platform
+# never left the ground floor. A zero velocity command holds it at 0 m instead.
+LIFT_LOWER_LIMIT = -0.2
 
 # Furniture that differs between floors (x0, y0, x1, y1), same as the core
 # tests and mfslam_sim_node.
@@ -132,7 +137,7 @@ def lift_model(floors):
         <child>platform</child>
         <axis>
           <xyz>0 0 1</xyz>
-          <limit><lower>0</lower><upper>{top:.2f}</upper><effort>100000</effort><velocity>1.0</velocity></limit>
+          <limit><lower>{LIFT_LOWER_LIMIT}</lower><upper>{top:.2f}</upper><effort>100000</effort><velocity>1.0</velocity></limit>
         </axis>
       </joint>
       <!-- Platform speed in m/s on /lift/cmd_vel (gz.msgs.Double); the tour closes
