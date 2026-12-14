@@ -57,6 +57,11 @@ struct MultiFloorSlamParams {
   /// the transition is detected).
   double max_icp_correction = 0.15;      ///< m
   double max_icp_correction_angle = 0.1; ///< rad
+  /// Between floors, scans are matched against a reference scan to catch
+  /// wheel slip when turning. A match is used only if it fits this well (RMS
+  /// residual, m); otherwise the view changed (cabin to floor, doors) and the
+  /// scan becomes the new reference.
+  double transition_max_rmse = 0.05;
 
   MultiFloorSlamParams();
 };
@@ -147,6 +152,11 @@ class MultiFloorSlam {
   std::vector<FloorEvent> events_;
 
   Icp2D local_map_;
+  /// Between floors: a reference scan and the pose it was taken at. Later
+  /// scans are matched against it until the view changes.
+  Icp2D transit_ref_;
+  SE2 transit_ref_pose_;
+  bool transit_ref_valid_ = false;
   bool local_map_valid_ = false;
 
   Pose4D pose_;

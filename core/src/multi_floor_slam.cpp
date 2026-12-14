@@ -15,7 +15,7 @@ namespace mfslam {
 
 MultiFloorSlamParams::MultiFloorSlamParams() = default;
 
-MultiFloorSlam::MultiFloorSlam(const MultiFloorSlamParams& p) : p_(p), tracker_(p.floor), local_map_(p.slam.icp) {}
+MultiFloorSlam::MultiFloorSlam(const MultiFloorSlamParams& p) : p_(p), tracker_(p.floor), local_map_(p.slam.icp), transit_ref_(p.slam.icp) {}
 
 PointCloud2 MultiFloorSlam::preprocess(const LaserScan& scan) const {
   PointCloud2 pts;
@@ -65,12 +65,38 @@ Pose4D MultiFloorSlam::processScan(double t, const LaserScan& scan, const std::o
   const SE2 predicted = pose_.planar() * motion;
 
   if (tracker_.inTransition()) {
-    // Between floors: odometry only. z follows the altitude change since the
-    // last keyframe's floor; it is set from the confirmed change on arrival.
-    last_motion_ = motion;
-    pose_ = Pose4D(predicted, graph_.node(last_keyframe_).pose.z() + tracker_.heightChangeSoFar());
+    // Between floors there is no floor map to match, but scans still show
+    // how the robot turned: wheels slip when it turns on the spot in a lift,
+    // and a new floor's map would inherit that heading error. Scans are
+    // matched against one reference scan (consecutive scans would add up
+    // their noise while the robot waits in a small cabin).
+    SE2 estimate = predicted;
+    bool matched = false;
+    if (transit_ref_valid_ && !pts.empty()) {
+      const SE2 guess = transit_ref_pose_.between(predicted);
+      const IcpResult r = transit_ref_.align(pts, guess);
+      const SE2 correction = guess.between(r.transform);
+      const bool plausible = !odometry || (correction.translation().norm() <= p_.max_icp_correction &&
+                                           std::abs(correction.theta()) <= p_.max_icp_correction_angle);
+      const double frac = static_cast<double>(r.num_correspondences) / static_cast<double>(pts.size());
+      matched = r.converged && r.rmse <= p_.transition_max_rmse &&
+                r.num_correspondences >= p_.slam.icp.min_correspondences && frac >= p_.slam.min_match_fraction &&
+                plausible;
+      if (matched) estimate = transit_ref_pose_ * r.transform;
+    }
+    if (!matched && !pts.empty()) {
+      transit_ref_.setTarget(pts);
+      transit_ref_pose_ = estimate;
+      transit_ref_valid_ = true;
+    }
+    // z follows the altitude change since the last keyframe's floor; it is
+    // set from the confirmed change on arrival.
+    last_motion_ = pose_.planar().between(estimate);
+    pose_ = Pose4D(estimate, graph_.node(last_keyframe_).pose.z() + tracker_.heightChangeSoFar());
     return pose_;
   }
+
+  transit_ref_valid_ = false;
 
   // Arrived on a floor after a transition: start or rejoin that floor.
   if (pending_transition_) {
