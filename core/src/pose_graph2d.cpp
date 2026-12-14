@@ -1,6 +1,7 @@
 #include "mfslam/pose_graph2d.hpp"
 
 #include <Eigen/Cholesky>
+#include <algorithm>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -82,6 +83,11 @@ bool PoseGraph2D::loadG2o(std::istream& in, std::string* error) {
     if (error) *error = "line " + std::to_string(lineno) + ": " + msg;
     return false;
   };
+  struct Pending {
+    PoseEdge edge;
+    int line;
+  };
+  std::vector<Pending> pending;
   std::vector<int> fixed_ids;
   while (std::getline(in, line)) {
     ++lineno;
@@ -100,11 +106,56 @@ bool PoseGraph2D::loadG2o(std::istream& in, std::string* error) {
         if (!(ss >> i >> j >> x >> y >> th >> a >> b >> c >> d >> e >> f)) return fail("bad EDGE_SE2");
         Eigen::Matrix3d info;
         info << a, b, c, b, d, e, c, e, f;
-        addEdge(i, j, SE2(x, y, th), info, std::abs(j - i) == 1 ? EdgeType::Odometry : EdgeType::Loop);
+        pending.push_back({{i, j, SE2(x, y, th), info, std::abs(j - i) == 1 ? EdgeType::Odometry : EdgeType::Loop},
+                           lineno});
       } else if (tag == "FIX") {
         int id;
         while (ss >> id) fixed_ids.push_back(id);
       }
+    } catch (const std::exception& ex) {
+      return fail(ex.what());
+    }
+  }
+
+  // Some datasets (e.g. the SE-Sync copies of CSAIL and Manhattan) contain no
+  // vertices: initialise missing nodes by composing measurements along a
+  // spanning tree, odometry edges first (the usual "odometry initialisation").
+  std::unordered_map<int, SE2> known;
+  for (const auto& n : nodes_) known[n.id] = n.pose;
+  std::vector<int> created;
+  if (known.empty() && !pending.empty()) {
+    int root = pending.front().edge.from;
+    for (const auto& p : pending) root = std::min({root, p.edge.from, p.edge.to});
+    known[root] = SE2();
+    created.push_back(root);
+  }
+  for (bool odometry_only : {true, false}) {
+    bool progress = true;
+    while (progress) {
+      progress = false;
+      for (const auto& p : pending) {
+        const PoseEdge& e = p.edge;
+        if (odometry_only && e.type != EdgeType::Odometry) continue;
+        const bool has_from = known.count(e.from) > 0, has_to = known.count(e.to) > 0;
+        if (has_from && !has_to) {
+          known[e.to] = known[e.from] * e.measurement;
+          created.push_back(e.to);
+          progress = true;
+        } else if (has_to && !has_from) {
+          known[e.from] = known[e.to] * e.measurement.inverse();
+          created.push_back(e.from);
+          progress = true;
+        }
+      }
+    }
+  }
+  std::sort(created.begin(), created.end());
+  for (int id : created) addNode(id, known[id]);
+
+  for (const auto& p : pending) {
+    lineno = p.line;
+    try {
+      addEdge(p.edge);
     } catch (const std::exception& ex) {
       return fail(ex.what());
     }

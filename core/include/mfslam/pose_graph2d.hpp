@@ -79,7 +79,10 @@ class PoseGraph2D {
 
   /// g2o text format: VERTEX_SE2 id x y theta / EDGE_SE2 i j x y theta
   /// I11 I12 I13 I22 I23 I33 / FIX id. Unknown lines are skipped.
-  /// Edges between non-consecutive ids are tagged as loops.
+  /// Edges between non-consecutive ids are tagged as loops. Nodes that only
+  /// appear in edges are initialised by composing measurements from known
+  /// nodes (odometry edges first); without any vertex the smallest id starts
+  /// at the origin. Edges to nodes that cannot be reached this way fail.
   bool loadG2o(std::istream& in, std::string* error = nullptr);
   bool loadG2o(const std::string& path, std::string* error = nullptr);
   void saveG2o(std::ostream& out) const;

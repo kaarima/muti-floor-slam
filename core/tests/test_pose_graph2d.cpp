@@ -8,6 +8,7 @@
 using namespace mfslam;
 
 namespace {
+constexpr double kHalfPi = 1.5707963267948966;
 
 void testErrorAtTruth() {
   const SE2 xi(1.0, 2.0, 0.4), xj(2.5, 1.0, -2.8);
@@ -112,8 +113,32 @@ void testG2oRoundTrip() {
   std::istringstream bad("VERTEX_SE2 0 0 0\n");
   CHECK(!g.loadG2o(bad, &err));
   CHECK(!err.empty());
-  std::istringstream dangling("VERTEX_SE2 0 0 0 0\nEDGE_SE2 0 3 1 0 0 1 0 0 1 0 1\n");
-  CHECK(!g.loadG2o(dangling, &err));
+  std::istringstream bad_info("VERTEX_SE2 0 0 0 0\nVERTEX_SE2 1 0 0 0\nEDGE_SE2 0 1 1 0 0 1 0 0 1 0 -1\n");
+  CHECK(!g.loadG2o(bad_info, &err));
+  CHECK(err.find("line 3") == 0);
+}
+
+void testG2oWithoutVertices() {
+  // Edge-only file: nodes are initialised by chaining odometry, then loops.
+  const std::string text =
+      "EDGE_SE2 1 2 1.0 0 1.5707963267948966 1 0 0 1 0 1\n"
+      "EDGE_SE2 2 3 1.0 0 0 1 0 0 1 0 1\n"
+      "EDGE_SE2 7 3 0.5 0.5 0 1 0 0 1 0 1\n"  // 7 only reachable via a loop edge
+      "EDGE_SE2 1 3 1.0 1.0 1.5707963267948966 1 0 0 1 0 1\n";
+  std::istringstream in(text);
+  PoseGraph2D g;
+  std::string err;
+  CHECK(g.loadG2o(in, &err));
+  CHECK(g.numNodes() == 4 && g.numEdges() == 4);
+  CHECK(g.node(1).pose.isApprox(SE2()));
+  CHECK(g.node(3).pose.isApprox(SE2(1.0, 1.0, kHalfPi), 1e-12));
+  CHECK(g.node(7).pose.isApprox(SE2(1.0, 1.0, kHalfPi) * SE2(0.5, 0.5, 0).inverse(), 1e-12));
+  CHECK(g.nodes()[0].id == 1 && g.nodes()[3].id == 7);  // sorted by id
+  CHECK(g.chi2() < 1e-20);
+
+  // A vertex present for one component; the other component is unreachable.
+  std::istringstream split("VERTEX_SE2 0 0 0 0\nEDGE_SE2 0 1 1 0 0 1 0 0 1 0 1\nEDGE_SE2 5 6 1 0 0 1 0 0 1 0 1\n");
+  CHECK(!g.loadG2o(split, &err));
 }
 
 }  // namespace
@@ -123,5 +148,6 @@ int main() {
   testJacobiansNumerically();
   testGraphBasics();
   testG2oRoundTrip();
+  testG2oWithoutVertices();
   TEST_MAIN_END();
 }
