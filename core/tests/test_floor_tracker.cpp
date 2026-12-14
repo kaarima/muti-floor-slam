@@ -117,9 +117,22 @@ void testIrregularHeightsAndBasement() {
   }
 }
 
+void testBarometricAltitude() {
+  CHECK_NEAR(barometricAltitude(101325.0), 0.0, 1e-9);
+  // Near sea level ~12 Pa per metre: one 3 m floor is ~36 Pa.
+  const double h = barometricAltitude(101325.0 - 36.0);
+  CHECK(h > 2.8 && h < 3.2);
+  // Standard atmosphere: 89874.6 Pa at 1000 m.
+  CHECK_NEAR(barometricAltitude(89874.6), 1000.0, 1.0);
+  // Relative to another reference.
+  CHECK_NEAR(barometricAltitude(95000.0, 95000.0), 0.0, 1e-9);
+  CHECK(barometricAltitude(94900.0, 95000.0) > 8.0);
+}
+
 }  // namespace
 
 int main() {
+  testBarometricAltitude();
   testBuildingTour();
   testEventTiming();
   testNoFalseAlarms();

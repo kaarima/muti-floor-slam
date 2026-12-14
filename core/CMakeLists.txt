@@ -31,6 +31,17 @@ target_include_directories(mfslam_core PUBLIC include)
 target_link_libraries(mfslam_core PUBLIC Eigen3::Eigen)
 target_compile_options(mfslam_core PRIVATE -Wall -Wextra -Wpedantic)
 
+# Tests and tools only when core is the top-level project (not when it is
+# embedded with add_subdirectory, e.g. by the ROS 2 package).
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  set(MFSLAM_TOP_LEVEL ON)
+else()
+  set(MFSLAM_TOP_LEVEL OFF)
+endif()
+option(MFSLAM_BUILD_TESTS "Build the core unit tests" ${MFSLAM_TOP_LEVEL})
+option(MFSLAM_BUILD_TOOLS "Build the command-line tools" ${MFSLAM_TOP_LEVEL})
+
+if(MFSLAM_BUILD_TESTS)
 enable_testing()
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS tests/test_*.cpp)
 foreach(src ${TEST_SOURCES})
@@ -40,10 +51,13 @@ foreach(src ${TEST_SOURCES})
   add_test(NAME ${name} COMMAND ${name})
 endforeach()
 
-# Command-line tools
-add_executable(mfslam_optimize_g2o tools/optimize_g2o.cpp)
-target_link_libraries(mfslam_optimize_g2o PRIVATE mfslam_core)
 
 # Benchmark datasets (scripts/fetch_datasets.sh); the test skips without them.
 target_compile_definitions(test_g2o_datasets PRIVATE MFSLAM_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data")
 set_tests_properties(test_g2o_datasets PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
+if(MFSLAM_BUILD_TOOLS)
+  add_executable(mfslam_optimize_g2o tools/optimize_g2o.cpp)
+  target_link_libraries(mfslam_optimize_g2o PRIVATE mfslam_core)
+endif()

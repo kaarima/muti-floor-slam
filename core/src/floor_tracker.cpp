@@ -6,6 +6,10 @@
 
 namespace mfslam {
 
+double barometricAltitude(double pressure_pa, double reference_pa) {
+  return 44330.0 * (1.0 - std::pow(pressure_pa / reference_pa, 1.0 / 5.255));
+}
+
 FloorTracker::FloorTracker(const FloorTrackerParams& p) : p_(p) { levels_.push_back({0, 0.0, 1}); }
 
 double FloorTracker::slope(double t_from) const {

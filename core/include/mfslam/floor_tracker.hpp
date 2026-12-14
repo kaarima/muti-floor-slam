@@ -30,6 +30,12 @@ namespace mfslam {
 
 enum class TransitionType { Elevator, Stairs };
 
+/// Altitude (m) above the level where the pressure is reference_pa, from the
+/// international barometric formula (ICAO standard atmosphere,
+/// h = 44330 (1 - (p / p0)^(1 / 5.255))). Only differences matter here, so any
+/// reference works (e.g. the first reading).
+double barometricAltitude(double pressure_pa, double reference_pa = 101325.0);
+
 struct FloorTrackerParams {
   double slope_window = 2.0;      ///< s, for the vertical speed estimate
   double v_start = 0.15;          ///< m/s, opens a transition
