@@ -46,7 +46,7 @@ class Tour(Node):
     def __init__(self):
         super().__init__('mfslam_tour')
         self.cmd = self.create_publisher(Twist, 'cmd_vel', 10)
-        self.lift = self.create_publisher(Float64, 'lift/cmd_pos', 10)
+        self.lift = self.create_publisher(Float64, 'lift/cmd_vel', 10)
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
         self.create_subscription(Odometry, 'ground_truth', self.on_truth, 10)
         self.create_subscription(JointState, 'lift/joint_state', self.on_lift, 10)
@@ -99,13 +99,14 @@ class Tour(Node):
         if action[0] == 'lift':
             if self.wait_until is None:
                 self.lift_target = action[1] * FLOOR_HEIGHT
-                self.lift.publish(Float64(data=self.lift_target))
                 self.get_logger().info(f'lift to floor {action[1]} (platform at {self.lift_pos}, robot z {self.true_z})')
                 self.wait_until = self.now() + 60.0  # give up after a minute
-            else:
-                self.lift.publish(Float64(data=self.lift_target))  # in case the first message was lost
+            # Speed command proportional to the remaining distance, at most 0.5 m/s.
+            err = self.lift_target - self.lift_pos if self.lift_pos is not None else 0.0
+            self.lift.publish(Float64(data=max(-0.5, min(0.5, 1.5 * err))))
             arrived = self.lift_arrived()
             if arrived or self.now() >= self.wait_until:
+                self.lift.publish(Float64(data=0.0))
                 self.get_logger().info(
                     f'lift {"arrived" if arrived else "TIMED OUT"}: platform at {self.lift_pos}, robot z {self.true_z}')
                 self.wait_until = None

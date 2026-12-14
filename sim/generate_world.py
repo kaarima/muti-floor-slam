@@ -7,11 +7,12 @@ layout. Every floor gets the same walls plus a little furniture of its own
 (so floors can be told apart by appearance, as in the core tests).
 
 Floors are 3 m apart. A lift platform at the west end of the corridor moves
-between floors (prismatic joint, gz-sim JointPositionController in velocity
-mode, commanded on the gz topic /lift/cmd_pos in metres; position on
-/lift/joint_state). Every floor, the ground floor included, is a slab with an
-opening for the shaft, and the platform top is flush with the floor at every
-level (a 2 cm lip stopped the robot's caster in the first version).
+between floors: a prismatic joint driven by gz-sim's JointController
+(velocity in m/s on the gz topic /lift/cmd_vel), position published on
+/lift/joint_state; the tour script closes the loop. (A JointPositionController
+in velocity mode was tried first and never moved the joint.) Every floor, the
+ground floor included, is a slab with an opening for the shaft, so the platform
+top is flush with the floor at every level.
 
 Usage: sim/generate_world.py [--floors 3] [--layout FILE] [--out FILE]
 """
@@ -134,16 +135,12 @@ def lift_model(floors):
           <limit><lower>0</lower><upper>{top:.2f}</upper><effort>100000</effort><velocity>1.0</velocity></limit>
         </axis>
       </joint>
-      <!-- Target height in metres on /lift/cmd_pos (gz.msgs.Double); floor k is k * {FLOOR_HEIGHT}. -->
-      <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <!-- Platform speed in m/s on /lift/cmd_vel (gz.msgs.Double); the tour closes
+           the loop on /lift/joint_state. Floor k is at k * FLOOR_HEIGHT. -->
+      <plugin filename="gz-sim-joint-controller-system" name="gz::sim::systems::JointController">
         <joint_name>lift_joint</joint_name>
-        <topic>/lift/cmd_pos</topic>
-        <use_velocity_commands>true</use_velocity_commands>
-        <p_gain>1.0</p_gain>
-        <i_gain>0.0</i_gain>
-        <d_gain>0.0</d_gain>
-        <cmd_max>0.6</cmd_max>
-        <cmd_min>-0.6</cmd_min>
+        <topic>/lift/cmd_vel</topic>
+        <initial_velocity>0.0</initial_velocity>
       </plugin>
       <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
         <topic>/lift/joint_state</topic>

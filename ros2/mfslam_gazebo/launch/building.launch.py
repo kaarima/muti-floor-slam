@@ -5,7 +5,8 @@ ros2 launch mfslam_gazebo building.launch.py [slam:=true] [tour:=true] [tour_rou
                                             [baseline:=slam_toolbox slam:=false]
 
 Starts Gazebo with worlds/office_building.sdf, spawns the robot on floor 0,
-bridges /scan /imu /pressure /odom /tf /cmd_vel /lift/cmd_pos /clock, publishes
+bridges /scan /imu /pressure /odom /tf /cmd_vel /lift/cmd_vel
+/lift/joint_state /ground_truth /clock, publishes
 the static base_link -> laser transform and optionally starts mfslam_node,
 RViz and the scripted tour (which also drives the lift).
 """

@@ -1817,16 +1817,12 @@
           <limit><lower>0</lower><upper>6.50</upper><effort>100000</effort><velocity>1.0</velocity></limit>
         </axis>
       </joint>
-      <!-- Target height in metres on /lift/cmd_pos (gz.msgs.Double); floor k is k * 3.0. -->
-      <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <!-- Platform speed in m/s on /lift/cmd_vel (gz.msgs.Double); the tour closes
+           the loop on /lift/joint_state. Floor k is at k * FLOOR_HEIGHT. -->
+      <plugin filename="gz-sim-joint-controller-system" name="gz::sim::systems::JointController">
         <joint_name>lift_joint</joint_name>
-        <topic>/lift/cmd_pos</topic>
-        <use_velocity_commands>true</use_velocity_commands>
-        <p_gain>1.0</p_gain>
-        <i_gain>0.0</i_gain>
-        <d_gain>0.0</d_gain>
-        <cmd_max>0.6</cmd_max>
-        <cmd_min>-0.6</cmd_min>
+        <topic>/lift/cmd_vel</topic>
+        <initial_velocity>0.0</initial_velocity>
       </plugin>
       <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
         <topic>/lift/joint_state</topic>

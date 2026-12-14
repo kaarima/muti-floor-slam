@@ -24,6 +24,11 @@ finished=0
 for i in $(seq 1 "$max"); do
   if grep -q "tour finished" "$log"; then finished=1; break; fi
   if ! kill -0 $pid 2>/dev/null; then echo "launch exited early"; break; fi
+  if [ "$i" -eq 45 ]; then
+    echo "  gz view of the lift topics:"
+    timeout 10 gz topic -l 2>&1 | grep -iE "lift|cmd_vel" | sed 's/^/    /'
+    timeout 10 gz topic -i -t /lift/cmd_vel 2>&1 | sed 's/^/    /' | head -12
+  fi
   if [ $((i % 30)) -eq 0 ]; then
     echo "  ${i}s: $(wc -l < "$out/estimate.tum" 2>/dev/null || echo 0) poses recorded," \
          "last tour message: $(grep -E 'lift to|tour' "$log" | tail -1 | cut -c1-100)"
@@ -50,5 +55,12 @@ for k in range(3):
     n = sum(1 for v in z if abs(v - z[0] - 3 * k) < 0.3)
     print(f"  near floor {k}: {n} samples")
 PY
+  evaldir="$(dirname "$0")/../../../eval"
+  for f in estimate odometry; do
+    if [ -s "$out/$f.tum" ]; then
+      echo "---- $f vs ground truth (planar) ----"
+      python3 "$evaldir/evaluate.py" "$out/$f.tum" "$out/ground_truth.tum" --planar || true
+    fi
+  done
 fi
 [ $finished -eq 1 ] || { echo "FAIL: tour did not finish"; exit 1; }
