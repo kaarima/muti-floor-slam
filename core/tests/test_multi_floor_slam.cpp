@@ -277,11 +277,67 @@ void testHeightDuringTheElevatorRide() {
   CHECK(max_z_err_in_ride < 0.4);  // z follows the altitude, not the old floor
 }
 
+void testTurnRightAfterTheElevator() {
+  // The robot turns around as soon as the elevator stops, before the floor
+  // change is confirmed (the tracker waits for a few calm seconds). The wheels
+  // slip in that turn: odometry overshoots it by 8 %, about 14 deg. Floor 1 is
+  // new, so its map would inherit that heading error.
+  const SegmentMap layout = SegmentMap::officeFloor();
+  const MultiFloorWorld world = MultiFloorWorld::identicalFloors(layout, 2, 3.0);
+  ScenarioBuilder b(Pose4D(1.0, 7.0, 0.0, 0.0), 20.0);
+  b.drive({18, 7}).drive({1, 7}).wait(3).elevator(3.0);
+  const std::size_t turn_begin = b.samples().size();
+  b.drive({1.1, 7});  // turn on the spot, ~3 s
+  const std::size_t turn_end = b.samples().size();
+  b.drive({20, 7}).wait(1);
+  const auto& truth = b.samples();
+
+  auto odom = wheelOdometry(truth, 7);
+  for (std::size_t i = turn_begin - 1; i + 1 < turn_end; ++i) {
+    const SE2 d = odom[i].between(odom[i + 1]);
+    const SE2 fix = odom[i] * SE2(d.x(), d.y(), d.theta() * 1.08) * odom[i + 1].inverse();
+    for (std::size_t j = i + 1; j < odom.size(); ++j) odom[j] = fix * odom[j];
+  }
+  BarometerConfig baro;
+  baro.seed = 7;
+  const auto alt = simulateBarometer(truth, baro);
+
+  MultiFloorSlamParams p;
+  p.slam.initial_pose = truth.front().pose.planar();
+  MultiFloorSlam slam(p);
+  LidarConfig lidar;
+  lidar.range_noise_std = 0.02;
+  bool turned_in_transition = false, checked = false;
+  double max_yaw_err = 0.0, max_xy_err = 0.0;
+  for (std::size_t i = 0; i < truth.size(); ++i) {
+    slam.processAltitude(truth[i].t, alt[i]);
+    if (i % 2 != 0) continue;
+    lidar.seed = 710000 + i;
+    const Pose4D est = slam.processScan(truth[i].t, simulateScan(world, truth[i].pose, lidar), odom[i]);
+    if (i >= turn_end && !checked) {
+      checked = true;
+      turned_in_transition = slam.inTransition();
+    }
+    if (i > turn_end) {
+      max_yaw_err = std::max(max_yaw_err, std::abs(wrapAngle(est.yaw() - truth[i].pose.yaw())));
+      max_xy_err = std::max(max_xy_err, (est.translation() - truth[i].pose.translation()).head<2>().norm());
+    }
+  }
+  std::cout << "turn after the elevator: turned in transition " << turned_in_transition << ", events "
+            << slam.floorEvents().size() << ", max yaw error after it " << max_yaw_err * 180.0 / 3.14159265
+            << " deg, max xy error " << max_xy_err << " m\n";
+  CHECK(turned_in_transition);  // the case this test is about
+  CHECK(slam.floorEvents().size() == 1);
+  CHECK(max_yaw_err < 2.0 * 3.14159265 / 180.0);
+  CHECK(max_xy_err < 0.3);
+}
+
 }  // namespace
 
 int main() {
   testThreeIdenticalFloors();
   testFusionAfterOdometryLoss();
   testHeightDuringTheElevatorRide();
+  testTurnRightAfterTheElevator();
   TEST_MAIN_END();
 }
