@@ -67,7 +67,14 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           colcon build --base-paths ros2 --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
+      - name: Lift check (platform follows its position command)
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          source install/setup.bash
+          ros2/mfslam_gazebo/test/lift_check.sh
       - name: Gazebo end-to-end (short tour with SLAM, evaluated against ground truth)
+        if: ${{ !cancelled() }}
         timeout-minutes: 25
         shell: bash
         run: |

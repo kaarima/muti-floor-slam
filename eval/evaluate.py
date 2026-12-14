@@ -3,7 +3,7 @@
 
   eval/evaluate.py EST.tum GT.tum [--floors floors.csv] [--floor-height 3.0]
                    [--num-floors 3] [--max-ate 0.15] [--min-floor-accuracy 0.95]
-                   [--expect-floors 0,1,0] [--json result.json]
+                   [--expect-floors 0,1,0] [--json result.json] [--timeline 5]
 
 floors.csv: "t floor" per line, written whenever the estimated floor changes
 (first line = start). Ground-truth floor heights are taken relative to the
@@ -13,11 +13,12 @@ Exit status 1 if a threshold given on the command line is not met.
 
 import argparse
 import json
+import math
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mfslam_eval.trajectory import ate, floor_accuracy, load_tum, planar, rpe  # noqa: E402
+from mfslam_eval.trajectory import ate, error_timeline, floor_accuracy, load_tum, planar, rpe  # noqa: E402
 
 
 def load_floors(path):
@@ -46,6 +47,8 @@ def main():
     ap.add_argument('--planar', action='store_true',
                     help='compare x, y, yaw only (2D SLAM without z, e.g. slam_toolbox)')
     ap.add_argument('--json', help='write the results here')
+    ap.add_argument('--timeline', type=float, metavar='SECONDS',
+                    help='also print aligned estimate vs ground truth every SECONDS')
     args = ap.parse_args()
 
     est, gt_full = load_tum(args.estimate), load_tum(args.ground_truth)
@@ -67,6 +70,12 @@ def main():
           f'yaw rmse {a.yaw_rmse:.4f} rad')
     print(f'RPE  {r.trans_rmse:.3f} m per {args.rpe_delta:g} m ({r.trans_percent:.2f} %), '
           f'yaw {r.yaw_rmse:.4f} rad, {r.segments} segments')
+
+    if args.timeline:
+        print('    t |  ground truth x      y      z    yaw |      estimate x      y      z    yaw | error')
+        for t, g, gy, e, ey, err in error_timeline(est, gt, args.timeline, args.max_dt):
+            print(f'{t:5.0f} | {g[0]:13.2f} {g[1]:6.2f} {g[2]:6.2f} {math.degrees(gy):6.0f} | '
+                  f'{e[0]:13.2f} {e[1]:6.2f} {e[2]:6.2f} {math.degrees(ey):6.0f} | {err:5.2f}')
 
     failures = []
     if args.floors:

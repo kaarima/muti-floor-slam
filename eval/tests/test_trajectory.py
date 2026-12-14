@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from mfslam_eval.trajectory import (Trajectory, align_4dof, associate, ate, floor_accuracy,  # noqa: E402
+from mfslam_eval.trajectory import (Trajectory, align_4dof, associate, ate, error_timeline, floor_accuracy,  # noqa: E402
                                     floor_of_height, load_tum, planar, rpe, save_tum, transform)
 
 
@@ -104,3 +104,17 @@ def test_planar_ignores_height():
     flat = planar(gt)  # a 2D SLAM estimate: perfect x, y, no z
     assert ate(flat, gt).rmse > 1.0
     assert ate(planar(flat), planar(gt)).rmse < 1e-9
+
+
+def test_error_timeline_shows_when_the_error_starts():
+    gt = square_path(400)
+    est = transform(gt, 0.7, np.array([2.0, -1.0, 0.0]))  # other frame, same shape
+    late = est.t >= 20.0
+    est.xyz[late, 0] += 1.0  # 1 m jump at t = 20 s
+    rows = error_timeline(est, gt, period=5.0)
+    times = [r[0] for r in rows]
+    assert times[:3] == [0.0, 5.0, 10.0] and times[-1] == pytest.approx(gt.t[-1])
+    errors = {round(r[0]): r[5] for r in rows}
+    assert errors[5] < errors[25]  # the jump shows up after t = 20 s
+    with pytest.raises(ValueError):
+        error_timeline(est.subset(slice(0, 2)), gt)
