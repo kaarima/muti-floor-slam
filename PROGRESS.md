@@ -2,6 +2,19 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-14 (part 8)
+- Done: map persistence in core, and M4 items 1-2 (ROS 2 package, launch files, parameters, RViz config).
+  - Core: `MultiFloorSlam::saveMap/loadMap/startInMap` (text format: floor levels, keyframe scans, 4-DoF graph). Resuming on a known floor fuses the new trajectory into the loaded map by relocalisation or appearance; with `FloorIdentifier` this gives a full kidnapped start in a mapped building (2-3 cm final error in tests). Exact round trip (ranges saved at float precision).
+  - Core: tests/tools only built when `core/` is the top-level project; `barometricAltitude()`.
+  - `ros2/mfslam_ros`: `mfslam_node` (scan + TF odometry + FluidPressure in; TF map->odom with floor height, per-floor OccupancyGrids, floor id, keyframe path, `save_maps` service out), `mfslam_sim_node` (core simulator replayed as ROS topics with /clock), `mfslam.launch.py`, `demo.launch.py`, `config/mfslam.yaml`, `rviz/mfslam.rviz`.
+  - CI job builds the package in the `ros:jazzy-ros-base` container and runs the demo end to end at 10x: floor changes 0 -> 1 -> 0 detected, maps saved.
+- Decisions:
+  - Odometry comes from TF odom->base_link (wheels or robot_localization fusing wheels + IMU) instead of raw IMU in the node: standard ROS practice, and the IMU's main job here (yaw rate) is already covered by that fusion.
+  - Map frame = base_link at the first scan; laser extrinsic from TF (planar, laser assumed level).
+  - ROS could not be installed in this dev container, so CI is the build/test environment for `ros2/`.
+- Untested: RViz config (only parsed, never opened), the node on real hardware or bags, an upside-down mounted laser (not handled). `package.xml` license is still TODO: a license must be chosen for the repo.
+- Next: M4 Gazebo world (multi-floor building + robot with 2D LiDAR, IMU, barometer), then ground-truth accuracy check in the demo CI job.
+
 ## 2026-12-14 (part 7)
 - Done: M3 – floor identification. M3 complete.
   - `FloorIdentifier`: Bayes filter over mapped floors. Transitions via height change; appearance via per-floor "fraction of the scan explained" at pooled Scan Context hypotheses; consistent-within-margin floors are not penalised, so identical floors stay ambiguous. `addFromSlam()` builds it from a `MultiFloorSlam` map.

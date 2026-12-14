@@ -25,8 +25,8 @@ Work top to bottom. Each item should end with code that builds and tests that pa
 - [x] Floor identification (place recognition across floors, identical-floor disambiguation)
 
 ## M4 – ROS 2 Jazzy
-- [ ] `ros2/mfslam_ros` package wrapping `core` (scan + IMU in, map + TF out)
-- [ ] Launch files, parameters, RViz config
+- [x] `ros2/mfslam_ros` package wrapping `core` (scan + IMU in, map + TF out)
+- [x] Launch files, parameters, RViz config
 - [ ] Gazebo multi-floor building world + robot with 2D LiDAR and IMU
 
 ## M5 – Evaluation
