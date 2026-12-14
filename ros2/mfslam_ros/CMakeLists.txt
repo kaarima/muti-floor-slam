@@ -35,7 +35,7 @@ add_executable(mfslam_sim_node src/sim_node.cpp src/conversions.cpp)
 target_include_directories(mfslam_sim_node PRIVATE include)
 target_compile_options(mfslam_sim_node PRIVATE -Wall -Wextra)
 target_link_libraries(mfslam_sim_node mfslam_core)
-ament_target_dependencies(mfslam_sim_node rclcpp sensor_msgs geometry_msgs rosgraph_msgs tf2 tf2_ros)
+ament_target_dependencies(mfslam_sim_node rclcpp sensor_msgs nav_msgs geometry_msgs rosgraph_msgs tf2 tf2_ros)
 
 install(TARGETS mfslam_node mfslam_sim_node DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch config rviz DESTINATION share/${PROJECT_NAME})

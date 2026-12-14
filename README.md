@@ -16,7 +16,7 @@ ROS 2 Jazzy on top.
 ## where stuff is
 
 - `core/`: the C++ library, no ROS, just Eigen, with tests
-- `ros2/`: ROS 2 packages (later)
+- `ros2/mfslam_ros`: ROS 2 Jazzy package (node, simulator node, launch files, RViz config)
 - `sim/`: Gazebo worlds with floors (later)
 - `docs/`: design notes
 - `scripts/`: helper scripts (`fetch_datasets.sh` gets the g2o benchmarks)
@@ -39,6 +39,27 @@ optimize any 2D g2o file:
 ./build/mfslam_optimize_g2o data/MIT.g2o out.g2o --gn       # Gauss-Newton
 ./build/mfslam_optimize_g2o graph.g2o out.g2o --cauchy 3    # robust kernel on loop edges
 ```
+
+## ROS 2 (Jazzy)
+
+```bash
+mkdir -p ~/ws/src && cd ~/ws/src && git clone https://github.com/kaarima/muti-floor-slam
+cd ~/ws && rosdep install --from-paths src/muti-floor-slam/ros2 --ignore-src -y
+colcon build --base-paths src/muti-floor-slam/ros2 && source install/setup.bash
+
+# demo without Gazebo: simulated two-floor building with an elevator
+ros2 launch mfslam_ros demo.launch.py
+
+# on a robot: needs /scan, TF odom -> base_link, and /pressure for multi-floor
+ros2 launch mfslam_ros mfslam.launch.py
+ros2 service call /mfslam/save_maps std_srvs/srv/Trigger   # PGM + YAML per floor
+```
+
+node inputs: `scan` (LaserScan), TF `odom -> base_link` (wheel odometry or an EKF fusing wheels + IMU),
+`pressure` (FluidPressure, optional; without it the node maps a single floor).
+outputs: TF `map -> odom` (z = floor height), `map` (current floor), `floor_<id>/map` (all floors, stacked),
+`mfslam/floor`, `mfslam/keyframes`. Parameters: `config/mfslam.yaml`.
+CI builds the package in the `ros:jazzy` container and runs the demo end to end.
 
 ## what works so far
 
