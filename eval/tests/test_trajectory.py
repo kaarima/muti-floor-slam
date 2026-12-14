@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from mfslam_eval.trajectory import (Trajectory, align_4dof, associate, ate, floor_accuracy,  # noqa: E402
-                                    floor_of_height, load_tum, rpe, save_tum, transform)
+                                    floor_of_height, load_tum, planar, rpe, save_tum, transform)
 
 
 def square_path(n=400, side=10.0, z=0.0):
@@ -96,3 +96,11 @@ def test_floor_labels():
     assert late.wrong > 0 and late.accuracy < 1.0
     wrong = floor_accuracy([(0.0, 0), (33.0, 2)], gt, [0.0, 3.0])
     assert wrong.sequence == [0, 2] and wrong.accuracy < 0.6
+
+
+def test_planar_ignores_height():
+    gt = square_path()
+    gt.xyz[:, 2] = np.where(np.arange(len(gt)) > 200, 3.0, 0.0)  # changes floor half way
+    flat = planar(gt)  # a 2D SLAM estimate: perfect x, y, no z
+    assert ate(flat, gt).rmse > 1.0
+    assert ate(planar(flat), planar(gt)).rmse < 1e-9

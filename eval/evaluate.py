@@ -17,7 +17,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mfslam_eval.trajectory import ate, floor_accuracy, load_tum, rpe  # noqa: E402
+from mfslam_eval.trajectory import ate, floor_accuracy, load_tum, planar, rpe  # noqa: E402
 
 
 def load_floors(path):
@@ -43,14 +43,20 @@ def main():
     ap.add_argument('--max-ate', type=float)
     ap.add_argument('--min-floor-accuracy', type=float)
     ap.add_argument('--expect-floors', help='expected sequence of floors, e.g. 0,1,0')
+    ap.add_argument('--planar', action='store_true',
+                    help='compare x, y, yaw only (2D SLAM without z, e.g. slam_toolbox)')
     ap.add_argument('--json', help='write the results here')
     args = ap.parse_args()
 
-    est, gt = load_tum(args.estimate), load_tum(args.ground_truth)
+    est, gt_full = load_tum(args.estimate), load_tum(args.ground_truth)
+    gt = gt_full
+    if args.planar:
+        est, gt = planar(est), planar(gt_full)
     a = ate(est, gt, max_dt=args.max_dt)
     r = rpe(est, gt, delta=args.rpe_delta, max_dt=args.max_dt)
-    path_length = float(sum(((gt.xyz[1:] - gt.xyz[:-1]) ** 2).sum(axis=1) ** 0.5))
+    path_length = float(sum(((gt_full.xyz[1:] - gt_full.xyz[:-1]) ** 2).sum(axis=1) ** 0.5))
     res = {
+        'planar': args.planar,
         'poses': {'estimate': len(est), 'ground_truth': len(gt), 'matched': a.pairs},
         'path_length_m': path_length,
         'ate': a.__dict__,
@@ -64,9 +70,9 @@ def main():
 
     failures = []
     if args.floors:
-        z0 = float(gt.xyz[0, 2])
+        z0 = float(gt_full.xyz[0, 2])
         heights = [z0 + k * args.floor_height for k in range(args.num_floors)]
-        f = floor_accuracy(load_floors(args.floors), gt, heights)
+        f = floor_accuracy(load_floors(args.floors), gt_full, heights)
         res['floors'] = f.__dict__
         print(f'floor labels correct {100 * f.accuracy:.1f} % of {f.samples} on-floor samples, '
               f'estimated sequence {f.sequence}')

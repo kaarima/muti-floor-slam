@@ -118,6 +118,13 @@ class AteResult:
     pairs: int
 
 
+def planar(traj):
+    """Copy with z set to 0 (for 2D SLAM systems that do not estimate it)."""
+    xyz = traj.xyz.copy()
+    xyz[:, 2] = 0.0
+    return Trajectory(traj.t.copy(), xyz, traj.yaw.copy())
+
+
 def ate(est, gt, max_dt=0.05, align=True):
     """Absolute trajectory error after (optional) 4-DoF alignment."""
     i, j = associate(est.t, gt.t, max_dt)
