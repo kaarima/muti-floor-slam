@@ -8,4 +8,4 @@ out=${1:-$(mktemp -d)}
 "$here/run_tour.sh" mfslam short "$out" 900 || exit 1
 python3 "$here/../../../eval/evaluate.py" "$out/estimate.tum" "$out/ground_truth.tum" \
   --floors "$out/floors.csv" --num-floors 3 --expect-floors 0,1,0 \
-  --min-floor-accuracy 0.9 --max-ate 0.2 --json "$out/result.json"
+  --min-floor-accuracy 0.9 --max-ate 0.2 --json "$out/result.json" --timeline 10
