@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Drives the mfslam robot through the Gazebo office building and uses the lift.
 
-Waypoints are in world coordinates; the robot's odometry frame starts at the
-spawn pose (3, 7, yaw 0), and wheel odometry is good enough in simulation to
-follow them. The lift platform is at (1.0, 7.0); floor k is at k * 3 m.
+Waypoints are in world coordinates. The tour steers with Gazebo's ground-truth
+pose, not with wheel odometry: the wheels slip in turns (odometry was off by
+15 degrees after one U-turn), and the tour is the operator, not part of the
+system under test, so every SLAM system sees the same route. The lift platform
+is at (1.0, 7.0); floor k is at k * 3 m.
 """
 
 import math
@@ -50,7 +52,8 @@ class Tour(Node):
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
         self.create_subscription(Odometry, 'ground_truth', self.on_truth, 10)
         self.create_subscription(JointState, 'lift/joint_state', self.on_lift, 10)
-        self.pose = None
+        self.pose = None  # ground truth (x, y, yaw) in the world
+        self.odom = None
         self.true_z = None
         self.lift_pos = None
         self.lift_target = None
@@ -66,13 +69,19 @@ class Tour(Node):
         self.create_timer(0.05, self.control)
         self.get_logger().info(f'tour "{route}" with {len(self.tour)} steps')
 
-    def on_odom(self, msg):
+    @staticmethod
+    def planar(msg):
         q = msg.pose.pose.orientation
         yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
-        # Odometry frame = spawn pose with yaw 0.
-        self.pose = (msg.pose.pose.position.x + SPAWN[0], msg.pose.pose.position.y + SPAWN[1], yaw)
+        return msg.pose.pose.position.x, msg.pose.pose.position.y, yaw
+
+    def on_odom(self, msg):
+        # Odometry frame = spawn pose with yaw 0. Only logged, for comparison.
+        x, y, yaw = self.planar(msg)
+        self.odom = (x + SPAWN[0], y + SPAWN[1], yaw)
 
     def on_truth(self, msg):
+        self.pose = self.planar(msg)
         self.true_z = msg.pose.pose.position.z
 
     def on_lift(self, msg):
@@ -123,8 +132,10 @@ class Tour(Node):
             dx, dy = action[1] - x, action[2] - y
             dist = math.hypot(dx, dy)
             if dist < 0.1:
-                self.get_logger().info(f'reached ({action[1]}, {action[2]}), odometry ({x:.2f}, {y:.2f}), '
-                                       f'robot z {self.true_z}')
+                odom = f'({self.odom[0]:.2f}, {self.odom[1]:.2f}, {math.degrees(self.odom[2]):.0f} deg)' \
+                    if self.odom else 'n/a'
+                self.get_logger().info(f'reached ({action[1]}, {action[2]}), yaw {math.degrees(yaw):.0f} deg, '
+                                       f'odometry {odom}, robot z {self.true_z:.2f}')
                 self.step += 1
             else:
                 err = wrap(math.atan2(dy, dx) - yaw)
