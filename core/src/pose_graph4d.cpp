@@ -58,6 +58,13 @@ void PoseGraph4D::addEdge(int from, int to, const Pose4D& z, const Matrix4d& inf
   addEdge(PoseEdge4D{from, to, z, info, type});
 }
 
+void PoseGraph4D::setEdgeInformation(std::size_t index, const Matrix4d& info) {
+  if (index >= edges_.size()) throw std::out_of_range("edge index");
+  if (!info.isApprox(info.transpose(), 1e-9) || info.llt().info() != Eigen::Success)
+    throw std::invalid_argument("information matrix must be symmetric positive definite");
+  edges_[index].information = info;
+}
+
 Eigen::Vector4d PoseGraph4D::edgeError(const PoseEdge4D& e) const {
   return edgeError4D(node(e.from).pose, node(e.to).pose, e.measurement);
 }

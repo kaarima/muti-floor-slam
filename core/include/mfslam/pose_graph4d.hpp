@@ -68,6 +68,9 @@ class PoseGraph4D {
   std::size_t numNodes() const { return nodes_.size(); }
   std::size_t numEdges() const { return edges_.size(); }
 
+  /// Replaces the information matrix of edge `index` (must stay SPD).
+  void setEdgeInformation(std::size_t index, const Matrix4d& information);
+
   Eigen::Vector4d edgeError(const PoseEdge4D& e) const;
   double chi2() const;
   void clear();
