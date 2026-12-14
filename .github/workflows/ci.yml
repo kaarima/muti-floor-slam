@@ -12,6 +12,11 @@ jobs:
       - run: cmake -S core -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build -j
       - run: ctest --test-dir build --output-on-failure
+      - name: Gazebo world matches the core layout
+        run: |
+          ./build/mfslam_export_layout office_floor | diff - sim/layouts/office_floor.txt
+          python3 sim/generate_world.py
+          git diff --exit-code ros2/mfslam_gazebo/worlds
 
   ros2:
     runs-on: ubuntu-24.04
@@ -35,3 +40,39 @@ jobs:
         run: |
           source install/setup.bash
           ros2/mfslam_ros/test/demo_check.sh
+
+  gazebo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container: ros:jazzy-ros-base
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies (Gazebo Harmonic via ros_gz)
+        run: |
+          apt-get update
+          rosdep update --rosdistro jazzy
+          rosdep install --from-paths ros2 --ignore-src -y --rosdistro jazzy --skip-keys rviz2
+      - name: Validate SDF
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          gz sdf -k ros2/mfslam_gazebo/worlds/office_building.sdf
+          gz sdf -k ros2/mfslam_gazebo/models/mfslam_robot/model.sdf
+      - name: Build
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --base-paths ros2 --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
+      - name: Headless smoke test (sensors may need a GPU; informational)
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          source install/setup.bash
+          ros2 launch mfslam_gazebo building.launch.py gui:=false rviz:=false slam:=false > gz.log 2>&1 &
+          sleep 40
+          for t in /clock /pressure /odom /scan; do
+            echo "== $t"; timeout 10 ros2 topic echo --once $t --field header 2>&1 | head -5 || echo "no message on $t"
+          done
+          kill -INT %1; sleep 5; kill -KILL %1 2>/dev/null || true
+          tail -40 gz.log
