@@ -93,6 +93,12 @@ std::optional<Point2> FloorTracker::planarAt(double t) const {
   return best;
 }
 
+double FloorTracker::heightChangeSoFar() const {
+  if (state_ != State::Transition || buf_.empty()) return 0.0;
+  const double t = buf_.back().t;
+  return meanAltitude(t - 0.5, t) - z_before_;
+}
+
 std::optional<FloorEvent> FloorTracker::update(double t, double z, const std::optional<Point2>& planar) {
   if (!buf_.empty() && t <= buf_.back().t) return std::nullopt;  // ignore out-of-order samples
   buf_.push_back({t, z, planar});

@@ -239,10 +239,49 @@ void testFusionAfterOdometryLoss() {
   CHECK(prec > 0.85);
 }
 
+void testHeightDuringTheElevatorRide() {
+  // Up one floor by elevator, then straight on along the corridor.
+  const SegmentMap layout = SegmentMap::officeFloor();
+  const MultiFloorWorld world = MultiFloorWorld::identicalFloors(layout, 2, 3.0);
+  ScenarioBuilder b(Pose4D(1.0, 7.0, 0.0, 0.0), 20.0);
+  b.drive({18, 7}).drive({1, 7}).wait(3);
+  const std::size_t ride_begin = b.samples().size();
+  b.elevator(3.0);
+  const std::size_t ride_end = b.samples().size();
+  b.drive({20, 7}).wait(1);
+  const auto& truth = b.samples();
+
+  const auto odom = wheelOdometry(truth, 7);
+  BarometerConfig baro;
+  baro.seed = 7;
+  const auto alt = simulateBarometer(truth, baro);
+
+  MultiFloorSlamParams p;
+  p.slam.initial_pose = truth.front().pose.planar();
+  MultiFloorSlam slam(p);
+  LidarConfig lidar;
+  lidar.range_noise_std = 0.02;
+  double max_z_err_in_ride = 0.0;
+  for (std::size_t i = 0; i < truth.size(); ++i) {
+    slam.processAltitude(truth[i].t, alt[i]);
+    if (i % 2 != 0) continue;
+    lidar.seed = 700000 + i;
+    const Pose4D est = slam.processScan(truth[i].t, simulateScan(world, truth[i].pose, lidar), odom[i]);
+    // z while riding, once the floor tracker has seen the ride start.
+    if (i >= ride_begin && i < ride_end && slam.inTransition())
+      max_z_err_in_ride = std::max(max_z_err_in_ride, std::abs(est.z() - truth[i].pose.z()));
+  }
+  std::cout << "elevator ride: events " << slam.floorEvents().size() << ", max z error in the ride "
+            << max_z_err_in_ride << " m\n";
+  CHECK(slam.floorEvents().size() == 1);
+  CHECK(max_z_err_in_ride < 0.4);  // z follows the altitude, not the old floor
+}
+
 }  // namespace
 
 int main() {
   testThreeIdenticalFloors();
   testFusionAfterOdometryLoss();
+  testHeightDuringTheElevatorRide();
   TEST_MAIN_END();
 }

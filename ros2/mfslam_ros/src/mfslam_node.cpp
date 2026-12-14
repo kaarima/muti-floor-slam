@@ -6,7 +6,7 @@
 //   TF odom_frame -> base_frame (wheel odometry or an EKF fusing wheels + IMU)
 //   TF base_frame -> laser frame (static)
 // Publishes
-//   TF map_frame -> odom_frame (z = height of the current floor)
+//   TF map_frame -> odom_frame (z = height of the current floor; while changing floors, it follows the altitude)
 //   map                   (nav_msgs/OccupancyGrid, current floor, latched)
 //   floor_<id>/map        (nav_msgs/OccupancyGrid, every floor, if publish_all_floors)
 //   mfslam/floor          (std_msgs/Int32, current floor id)

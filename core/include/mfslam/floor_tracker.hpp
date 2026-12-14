@@ -79,6 +79,9 @@ class FloorTracker {
   /// Current floor id; meaningless while inTransition().
   int currentFloor() const { return floor_; }
   bool inTransition() const { return state_ == State::Transition; }
+  /// While inTransition(): height change so far, from the level before the
+  /// transition to the altitude of the last half second. 0 otherwise.
+  double heightChangeSoFar() const;
   /// Last vertical speed estimate (m/s).
   double verticalSpeed() const { return vz_; }
   /// Floors seen so far, by id. Ids are stable; the first floor is 0, floors

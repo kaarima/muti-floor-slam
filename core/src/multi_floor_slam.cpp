@@ -65,9 +65,10 @@ Pose4D MultiFloorSlam::processScan(double t, const LaserScan& scan, const std::o
   const SE2 predicted = pose_.planar() * motion;
 
   if (tracker_.inTransition()) {
-    // Between floors: odometry only, z follows nothing (set on arrival).
+    // Between floors: odometry only. z follows the altitude change since the
+    // last keyframe's floor; it is set from the confirmed change on arrival.
     last_motion_ = motion;
-    pose_ = Pose4D(predicted, pose_.z());
+    pose_ = Pose4D(predicted, graph_.node(last_keyframe_).pose.z() + tracker_.heightChangeSoFar());
     return pose_;
   }
 
