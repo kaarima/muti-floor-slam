@@ -2,6 +2,18 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-15 (early morning)
+- Done: M3 – per-floor submaps, inter-floor constraints, online floor fusion.
+  - `MultiFloorSlam`: one 4-DoF graph for the building; per-floor keyframes, loop detectors and local maps; InterFloor edges at transitions (odometry planar, barometric dz); relocalisation on arrival; fusion by appearance when that fails, with segment re-anchoring and repair of a wrong transition edge.
+  - Simulator: `MultiFloorWorld` (floor maps + elevator cabin), timed scenarios.
+- Results: 3 identical office floors, 450 s: all floor labels right, 0 cross-floor loops, ATE 3-5 cm (odometry 8 m), z < 3 cm. Stairs with a 1.7 m / 20 deg odometry slip: fused by appearance, final error 6 mm. Details in `docs/m3-multi-floor.md`.
+- Decisions:
+  - Wheel odometry only during transitions; ICP corrections > 0.15 m / 0.1 rad rejected (cabin scans before the transition is detected).
+  - On fusion, move the whole segment onto the old map first, then optimise (the Cauchy kernel otherwise rejects a correct 2 m correction).
+  - A fused correction > 3 sigma of the transition noise drops the planar part of that InterFloor edge (it had bent the previous floor by 4.4 m).
+- Known gaps: ~0.2 m drift at the end of a 27 m corridor visited once (fixed keyframe-edge information, should use the ICP Hessian); floor identity depends on the barometer.
+- Next: M3 last item, floor identification by appearance (identical floors need more than Scan Context: transition history + barometer level + appearance evidence); then the corridor information fix.
+
 ## 2026-12-14 (late night)
 - Done: M3 – floor-change detection.
   - `FloorTracker`: vertical speed by sliding least squares on barometric altitude; hysteresis open/close; cancels "transitions" that don't rise half a floor in 20 s; start/end refined on the smoothed altitude; elevator vs stairs from planar motion during the transition.
