@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-14 (late night)
+- Done: M3 – floor-change detection.
+  - `FloorTracker`: vertical speed by sliding least squares on barometric altitude; hysteresis open/close; cancels "transitions" that don't rise half a floor in 20 s; start/end refined on the smoothed altitude; elevator vs stairs from planar motion during the transition.
+  - Floor identity from a table of relative floor levels (level of previous floor + measured dz, matched within 0.8 m, else a new floor). Handles irregular heights (4.5 m lobby) and basements; ids stay stable, `rank()` gives the order by height.
+  - Simulator: `ScenarioBuilder` (timed drive / elevator / stairs / wait) and a barometer model (white noise, weather drift, random walk).
+- Results: 20/20 building tours fully correct (floor ids and elevator/stairs type) at 0.15 m and 0.3 m noise with 6 m/h drift, 18/20 at 0.5 m. No false events over 95 min on one floor at 0.3 m noise and 6 m/h drift, including a 0.6 m ramp.
+- Decisions: never use absolute barometric altitude to identify a floor (drift); only height differences across a transition. A long noisy "transition" was the main false-alarm source before the rise-time check.
+- Untested: real barometer data (BMP388-class sensor planned). IMU vertical acceleration is not used yet; it would help sharpen transition timing.
+- Next: per-floor submaps and inter-floor constraints (multi-floor SLAM on top of `Slam2D`, `FloorTracker` and the 4-DoF graph).
+
 ## 2026-12-14 (night)
 - Done: M3 – 4-DoF pose graph.
   - Solver refactored into a template (`detail/graph_optimizer.hpp`) over the pose dimension; 2D results unchanged (same chi2 and iteration counts on all six benchmarks).

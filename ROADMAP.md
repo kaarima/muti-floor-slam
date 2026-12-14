@@ -19,7 +19,7 @@ Work top to bottom. Each item should end with code that builds and tests that pa
 
 ## M3 – Multi-floor
 - [x] 4-DoF (x, y, z, yaw) pose graph
-- [ ] Floor-change detection (IMU/barometer-like z signal, stairs/elevator events)
+- [x] Floor-change detection (IMU/barometer-like z signal, stairs/elevator events)
 - [ ] Per-floor submaps and inter-floor constraints
 - [ ] Online floor fusion
 - [ ] Floor identification (place recognition across floors, identical-floor disambiguation)
