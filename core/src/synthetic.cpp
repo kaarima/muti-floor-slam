@@ -50,6 +50,42 @@ SegmentMap SegmentMap::corridor(double length, double width) {
   return m;
 }
 
+SegmentMap SegmentMap::officeFloor() {
+  SegmentMap m;
+  m.addRectangle(0.0, 0.0, 30.0, 14.0);
+  // Corridor walls with one 1 m door per room; door offsets differ per room.
+  const double door_offset[5] = {1.0, 3.5, 2.0, 4.2, 0.8};
+  for (int side = 0; side < 2; ++side) {
+    const double y = side == 0 ? 6.0 : 8.0;
+    for (int r = 0; r < 5; ++r) {
+      const double x0 = 6.0 * r, x1 = x0 + 6.0;
+      const double d = x0 + door_offset[(r + 2 * side) % 5];
+      m.addSegment({x0, y}, {d, y});
+      m.addSegment({d + 1.0, y}, {x1, y});
+      // Walls between rooms.
+      if (r > 0) m.addSegment({x0, side == 0 ? 0.0 : 8.0}, {x0, side == 0 ? 6.0 : 14.0});
+    }
+  }
+  // Furniture: a different arrangement in every room.
+  m.addRectangle(1.0, 1.0, 2.5, 2.0);
+  m.addRectangle(8.0, 3.0, 9.0, 5.0);
+  m.addSegment({13.0, 0.0}, {14.5, 2.0});
+  m.addRectangle(19.0, 1.0, 19.6, 1.6);
+  m.addRectangle(21.0, 3.5, 23.0, 4.0);
+  m.addPolygon({{26.0, 2.0}, {28.0, 2.5}, {27.0, 4.0}});
+  m.addRectangle(2.0, 11.0, 4.0, 12.5);
+  m.addRectangle(9.5, 9.0, 10.3, 9.8);
+  m.addRectangle(7.0, 12.0, 8.0, 13.0);
+  m.addSegment({15.0, 14.0}, {17.0, 11.5});
+  m.addRectangle(19.5, 10.0, 22.5, 10.6);
+  m.addRectangle(25.0, 12.5, 29.0, 13.2);
+  m.addRectangle(27.0, 9.0, 27.5, 10.5);
+  // Pillars along the corridor walls.
+  m.addRectangle(11.8, 6.0, 12.2, 6.3);
+  m.addRectangle(23.8, 7.7, 24.2, 8.0);
+  return m;
+}
+
 LaserScan simulateScan(const SegmentMap& map, const SE2& pose, const LidarConfig& cfg) {
   LaserScan scan;
   scan.angle_min = cfg.angle_min;

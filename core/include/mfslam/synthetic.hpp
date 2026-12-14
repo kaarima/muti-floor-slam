@@ -33,6 +33,9 @@ class SegmentMap {
   static SegmentMap officeRoom();
   /// A long featureless corridor (degenerate along x), for testing failure modes.
   static SegmentMap corridor(double length = 40.0, double width = 2.0);
+  /// A 30 m x 14 m office floor: a corridor (y in [6, 8]) with five rooms on
+  /// each side, one door per room and different furniture in each room.
+  static SegmentMap officeFloor();
 
  private:
   std::vector<Segment> segments_;
