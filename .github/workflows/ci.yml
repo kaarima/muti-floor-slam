@@ -15,6 +15,7 @@ jobs:
 
   ros2:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     container: ros:jazzy-ros-base
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +30,7 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           colcon build --base-paths ros2 --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
       - name: End-to-end demo (simulated two-floor building)
+        timeout-minutes: 5
         shell: bash
         run: |
           source install/setup.bash

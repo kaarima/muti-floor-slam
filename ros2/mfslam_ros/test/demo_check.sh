@@ -9,16 +9,23 @@ ros2 launch mfslam_ros demo.launch.py speed:=10.0 rviz:=false save_directory:="$
 pid=$!
 
 # Wait for the scenario to end (about 300 s simulated).
-for _ in $(seq 1 90); do
+echo "demo started, waiting for the scenario to finish"
+for i in $(seq 1 90); do
   grep -q "scenario finished" "$log" && break
+  if [ $((i % 15)) -eq 0 ]; then echo "  ${i}s: $(grep -c 'now on floor' "$log") floor messages so far"; fi
   sleep 1
 done
 sleep 3
-ros2 service call /mfslam/save_maps std_srvs/srv/Trigger > "$out/save.txt" 2>&1
-kill -INT $pid; wait $pid 2>/dev/null
+echo "saving maps"
+timeout 30 ros2 service call /mfslam/save_maps std_srvs/srv/Trigger > "$out/save.txt" 2>&1 \
+  || echo "service call failed or timed out" >> "$out/save.txt"
+echo "stopping the demo"
+kill -INT $pid
+for _ in $(seq 1 10); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+kill -KILL $pid 2>/dev/null; wait $pid 2>/dev/null
 
 echo "---- launch log (mfslam lines) ----"
-grep -E "mfslam|floor|scenario" "$log" | tail -20
+grep -E "mfslam|floor|scenario|ERROR|error|died|terminate" "$log" | tail -30
 echo "---- save ----"; cat "$out/save.txt"; ls -la "$out/maps" 2>/dev/null
 
 ok=1
