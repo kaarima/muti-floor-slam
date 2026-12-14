@@ -41,10 +41,13 @@
   Floors with identical layouts are therefore never matched with each other
   (the test building has three identical floors).
 - Same-floor edges constrain z to stay level (sigma 2 cm).
-- Transitions: wheel odometry only (the LiDAR sees a moving cabin or a
-  stairwell), no keyframes. The first keyframe after is linked to the last one
-  before by an InterFloor edge: planar motion from odometry, z = measured dz
-  (sigma 0.15 m).
+- Transitions: no keyframes and no floor map. Wheel odometry, corrected by
+  matching each scan against a reference scan taken in the transition (wheels
+  slip when the robot turns on the spot in a lift); a match is kept only if it
+  fits (RMS <= 0.05 m) and stays close to odometry, otherwise the scan becomes
+  the new reference. z follows the altitude change so far. The first keyframe
+  after is linked to the last one before by an InterFloor edge: planar motion
+  from that estimate, z = measured dz (sigma 0.15 m).
 - Transition detection lags by about the slope window. With odometry, ICP
   corrections > 0.15 m or 0.1 rad per scan are rejected, which keeps cabin
   scans from being matched against the floor map in the meantime.
