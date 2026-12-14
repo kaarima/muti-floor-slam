@@ -1,0 +1,41 @@
+# Parameters of mfslam_node. Defaults match the core library's.
+mfslam:
+  ros__parameters:
+    map_frame: map
+    odom_frame: odom
+    base_frame: base_link
+    # Odometry from TF odom -> base_link (wheel odometry, or an EKF fusing
+    # wheels and IMU, e.g. robot_localization). false: scan matching only,
+    # the node then publishes map -> base_link directly.
+    use_odometry: true
+    scan_topic: scan
+    # sensor_msgs/FluidPressure in Pa. Empty string: single-floor mode.
+    pressure_topic: pressure
+
+    transform_tolerance: 0.1   # s, map -> odom is stamped this far ahead
+    map_publish_period: 2.0    # s
+    map_resolution: 0.05       # m
+    publish_all_floors: true   # also floor_<id>/map for every floor, stacked by height
+    save_directory: ~/mfslam_maps
+
+    # Front-end
+    voxel_size: 0.05
+    min_range: 0.15
+    keyframe_distance: 0.3
+    keyframe_angle: 0.2
+    local_map_keyframes: 10
+    local_map_radius: 10.0
+    icp_max_correspondence_distance: 0.5
+    max_icp_correction: 0.15   # m per scan, larger ICP corrections vs odometry are rejected
+
+    # Loop closure and back-end
+    loop_closure: true
+    loop_search_radius: 5.0
+    relocalization_radius: 4.0
+    odom_sigma_xy: 0.02
+    odom_sigma_theta: 0.005
+
+    # Floor changes (barometer)
+    min_floor_height_change: 1.5
+    floor_level_tolerance: 0.8
+    floor_vertical_speed_start: 0.15
