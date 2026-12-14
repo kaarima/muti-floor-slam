@@ -26,7 +26,9 @@
 //  * Every loop or relocalisation triggers a robust LM optimisation of the
 //    whole 4-DoF graph.
 
+#include <iosfwd>
 #include <map>
+#include <string>
 #include <optional>
 #include <vector>
 
@@ -104,6 +106,18 @@ class MultiFloorSlam {
   /// Occupancy grid of one floor from its keyframes at their current estimates.
   OccupancyGrid floorMap(int floor, const OccupancyGridParams& p = OccupancyGridParams()) const;
 
+  /// Writes the map (floor levels, keyframe scans, 4-DoF graph) as text.
+  void saveMap(std::ostream& out) const;
+  /// Loads a map written by saveMap() into a fresh instance (before any
+  /// scan). Afterwards call startInMap() to say where the robot starts.
+  bool loadMap(std::istream& in, std::string* error = nullptr);
+  /// After loadMap(): the robot starts on `floor` (e.g. from FloorIdentifier),
+  /// optionally near `pose_guess` (map frame). The new trajectory is tracked
+  /// on its own until it is fused into the floor's map (relocalisation near
+  /// the guess, else by appearance), then mapping continues in the loaded map.
+  void startInMap(int floor, const std::optional<SE2>& pose_guess = std::nullopt);
+  bool mapLoaded() const { return map_loaded_; }
+
  private:
   struct FloorData {
     LoopDetector detector;
@@ -150,6 +164,10 @@ class MultiFloorSlam {
   bool fusion_pending_ = false;
   /// Index of the latest InterFloor edge, -1 if none.
   int transition_edge_ = -1;
+  /// A saved map was loaded; the first scan starts a free-floating segment.
+  bool map_loaded_ = false;
+  bool resume_pending_ = false;
+  std::optional<SE2> start_guess_;
   int num_transition_fixes_ = 0;
 };
 

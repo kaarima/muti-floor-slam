@@ -47,6 +47,16 @@ int FloorTracker::rank(int floor_id) const {
   return r;
 }
 
+void FloorTracker::restore(const std::vector<FloorLevel>& levels, int current_floor) {
+  levels_ = levels;
+  if (std::none_of(levels_.begin(), levels_.end(), [&](const FloorLevel& l) { return l.id == current_floor; }))
+    levels_.push_back({current_floor, 0.0, 1});
+  floor_ = current_floor;
+  state_ = State::Level;
+  buf_.clear();
+  vz_ = 0.0;
+}
+
 int FloorTracker::matchOrCreateLevel(double height, bool& created) {
   const FloorLevel* best = nullptr;
   for (const auto& l : levels_)

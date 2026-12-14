@@ -2,6 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <iomanip>
+#include <istream>
+#include <iterator>
+#include <ostream>
+#include <sstream>
 
 #include "mfslam/optimizer4d.hpp"
 
@@ -36,8 +42,18 @@ Pose4D MultiFloorSlam::processScan(double t, const LaserScan& scan, const std::o
   const PointCloud2 pts = preprocess(scan);
   if (!initialised_) {
     initialised_ = true;
-    pose_ = Pose4D(p_.slam.initial_pose, 0.0);  // z = 0 on the starting floor
     last_odom_ = odometry;
+    if (map_loaded_) {
+      // Resume in a loaded map: start at the guess (or the map origin) at the
+      // height of the start floor; the segment is fused later.
+      double z = 0.0;
+      for (const auto& f : floors())
+        if (f.floor == tracker_.currentFloor()) z = f.height;
+      pose_ = Pose4D(start_guess_.value_or(SE2()), z);
+      resume_pending_ = true;
+    } else {
+      pose_ = Pose4D(p_.slam.initial_pose, 0.0);  // z = 0 on the starting floor
+    }
     addKeyframe(t, scan, pts);
     return pose_;
   }
@@ -94,7 +110,14 @@ void MultiFloorSlam::addKeyframe(double t, const LaserScan& scan, const PointClo
       information4D(p_.slam.odom_sigma_xy, p_.level_sigma_z, p_.slam.odom_sigma_theta);
   bool after_transition = false;
 
-  if (id == 0) {
+  bool resume = false;
+  if (resume_pending_) {
+    // First keyframe after loading a map: not connected to the map yet. Held
+    // fixed (gauge of its own segment) until it is fused.
+    resume_pending_ = false;
+    resume = true;
+    graph_.addNode(id, pose_, true, floor);
+  } else if (id == 0) {
     graph_.addNode(id, pose_, true, floor);
   } else if (pending_transition_) {
     after_transition = true;
@@ -127,14 +150,15 @@ void MultiFloorSlam::addKeyframe(double t, const LaserScan& scan, const PointClo
   const bool known_floor = !fd.keyframe_ids.empty();
   fd.keyframe_ids.push_back(id);
 
-  if (after_transition || id == 0) {
+  if (after_transition || resume || id == 0) {
     segment_start_ = id;
-    fusion_pending_ = after_transition && known_floor;
+    fusion_pending_ = (after_transition || resume) && known_floor;
   }
   if (fusion_pending_) {
     // On a floor seen before but not yet tied to its map: first search near
-    // the odometry estimate, then by appearance over the whole floor.
-    if (!tryLoopClosure(id, pts, after_transition ? LoopMode::Relocalize : LoopMode::Normal))
+    // the estimate (if there is one), then by appearance over the whole floor.
+    const bool near_estimate = after_transition || (resume && start_guess_);
+    if (!tryLoopClosure(id, pts, near_estimate ? LoopMode::Relocalize : LoopMode::Normal))
       tryLoopClosure(id, pts, LoopMode::Appearance, /*register_keyframe=*/false);
   } else if (p_.slam.enable_loop_closure) {
     tryLoopClosure(id, pts, LoopMode::Normal);
@@ -203,6 +227,8 @@ bool MultiFloorSlam::tryLoopClosure(int id, const PointCloud2& pts, LoopMode mod
     pose_ = Pose4D(correction * pose_.planar(), pose_.z());
     fusion_pending_ = false;
     ++num_relocs_;
+    // A resumed segment was held fixed while floating; now the map anchors it.
+    if (map_loaded_ && segment_start_ > 0) graph_.setFixed(segment_start_, false);
     // A correction far beyond the transition noise means the odometry across
     // the transition was wrong (slip on stairs, robot carried, ...): keep the
     // edge's height change, drop its planar part, which would otherwise bend
@@ -283,6 +309,91 @@ OccupancyGrid MultiFloorSlam::floorMap(int floor, const OccupancyGridParams& p) 
   if (it == floors_.end()) return grid;
   for (int k : it->second.keyframe_ids) grid.insertScan(keyframes_[k].scan, graph_.node(k).pose.planar());
   return grid;
+}
+
+void MultiFloorSlam::saveMap(std::ostream& out) const {
+  out << "MFSLAM_MAP 1\n" << std::setprecision(17);
+  for (const auto& l : tracker_.levels()) out << "LEVEL " << l.id << ' ' << l.height << ' ' << l.visits << '\n';
+  for (const auto& kf : keyframes_) {
+    const auto& s = kf.scan;
+    out << "KEYFRAME " << kf.id << ' ' << kf.floor << ' ' << kf.t << ' ' << s.angle_min << ' ' << s.angle_increment
+        << ' ' << s.range_min << ' ' << s.range_max << ' ' << s.ranges.size();
+    out << std::setprecision(9);  // float32 precision, as in sensor_msgs/LaserScan
+    for (double r : s.ranges) out << ' ' << r;
+    out << std::setprecision(17) << '\n';
+  }
+  graph_.save(out);
+}
+
+bool MultiFloorSlam::loadMap(std::istream& in, std::string* error) {
+  auto fail = [&](const std::string& msg) {
+    if (error) *error = msg;
+    return false;
+  };
+  if (initialised_ || !keyframes_.empty()) return fail("loadMap needs a fresh instance");
+  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  std::istringstream lines(text);
+  std::string line;
+  if (!std::getline(lines, line) || line.rfind("MFSLAM_MAP 1", 0) != 0) return fail("not an mfslam map (version 1)");
+
+  std::vector<FloorLevel> levels;
+  std::vector<FloorKeyframe> kfs;
+  while (std::getline(lines, line)) {
+    std::istringstream ss(line);
+    std::string tag;
+    if (!(ss >> tag)) continue;
+    if (tag == "LEVEL") {
+      FloorLevel l;
+      if (!(ss >> l.id >> l.height >> l.visits)) return fail("bad LEVEL line");
+      levels.push_back(l);
+    } else if (tag == "KEYFRAME") {
+      FloorKeyframe kf;
+      std::size_t n = 0;
+      if (!(ss >> kf.id >> kf.floor >> kf.t >> kf.scan.angle_min >> kf.scan.angle_increment >> kf.scan.range_min >>
+            kf.scan.range_max >> n))
+        return fail("bad KEYFRAME line");
+      kf.scan.ranges.resize(n);
+      for (double& r : kf.scan.ranges) {
+        std::string tok;  // "inf" / "nan" are not read by operator>> on all platforms
+        if (!(ss >> tok)) return fail("short KEYFRAME line");
+        r = std::strtod(tok.c_str(), nullptr);
+      }
+      kf.points = preprocess(kf.scan);
+      kfs.push_back(std::move(kf));
+    }
+  }
+  std::istringstream graph_text(text);
+  PoseGraph4D g;
+  std::string gerr;
+  if (!g.load(graph_text, &gerr)) return fail("graph: " + gerr);
+  for (std::size_t i = 0; i < kfs.size(); ++i) {
+    if (kfs[i].id != static_cast<int>(i)) return fail("keyframe ids must be 0..n-1 in order");
+    if (!g.hasNode(kfs[i].id)) return fail("keyframe without graph node");
+  }
+
+  graph_ = std::move(g);
+  keyframes_ = std::move(kfs);
+  floors_.clear();
+  for (const auto& kf : keyframes_) {
+    FloorData& fd = floorData(kf.floor);
+    fd.keyframe_ids.push_back(kf.id);
+    fd.detector.add(kf.id, kf.points, graph_.node(kf.id).pose.planar());
+  }
+  for (const auto& e : graph_.edges())
+    if (e.type == EdgeType::Loop) {
+      ++num_loops_;
+      ++floorData(graph_.node(e.to).floor).loops;
+    }
+  last_keyframe_ = keyframes_.empty() ? -1 : keyframes_.back().id;
+  tracker_.restore(levels, keyframes_.empty() ? 0 : keyframes_.front().floor);
+  map_loaded_ = true;
+  local_map_valid_ = false;
+  return true;
+}
+
+void MultiFloorSlam::startInMap(int floor, const std::optional<SE2>& pose_guess) {
+  tracker_.restore(tracker_.levels(), floor);
+  start_guess_ = pose_guess;
 }
 
 }  // namespace mfslam

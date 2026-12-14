@@ -87,6 +87,9 @@ class FloorTracker {
   const std::vector<FloorLevel>& levels() const { return levels_; }
   /// Rank of a floor by height (0 = lowest seen so far).
   int rank(int floor_id) const;
+  /// Restores known floor levels (e.g. from a saved map) and sets the current
+  /// floor. Clears the altitude history.
+  void restore(const std::vector<FloorLevel>& levels, int current_floor);
 
  private:
   enum class State { Level, Transition };
