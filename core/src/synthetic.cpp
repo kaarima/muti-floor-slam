@@ -86,6 +86,29 @@ SegmentMap SegmentMap::officeFloor() {
   return m;
 }
 
+std::vector<SE2> interpolatePath(const std::vector<Point2>& wp, double step, double turn_step) {
+  std::vector<SE2> out;
+  if (wp.empty()) return out;
+  if (wp.size() == 1) return {SE2(wp[0], 0.0)};
+  double heading = std::atan2(wp[1].y() - wp[0].y(), wp[1].x() - wp[0].x());
+  out.emplace_back(wp[0], heading);
+  for (std::size_t k = 0; k + 1 < wp.size(); ++k) {
+    const Eigen::Vector2d d = wp[k + 1] - wp[k];
+    const double len = d.norm();
+    if (len <= 0.0) continue;
+    // Turn in place towards the next segment.
+    const double target = std::atan2(d.y(), d.x());
+    const double dth = wrapAngle(target - heading);
+    const int nt = static_cast<int>(std::ceil(std::abs(dth) / turn_step));
+    for (int i = 1; i <= nt; ++i) out.emplace_back(wp[k], heading + dth * i / nt);
+    heading = target;
+    // Drive.
+    const int n = static_cast<int>(std::ceil(len / step));
+    for (int i = 1; i <= n; ++i) out.emplace_back(wp[k] + d * (static_cast<double>(i) / n), heading);
+  }
+  return out;
+}
+
 LaserScan simulateScan(const SegmentMap& map, const SE2& pose, const LidarConfig& cfg) {
   LaserScan scan;
   scan.angle_min = cfg.angle_min;

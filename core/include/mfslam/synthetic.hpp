@@ -52,6 +52,11 @@ struct LidarConfig {
   std::uint32_t seed = 1;
 };
 
+/// Densely sampled path through waypoints: drives straight between them in
+/// steps of at most `step` metres (heading along the segment) and turns in
+/// place at each waypoint in steps of at most `turn_step` radians.
+std::vector<SE2> interpolatePath(const std::vector<Point2>& waypoints, double step = 0.1, double turn_step = 0.1);
+
 /// Simulates a scan taken from sensor_pose (sensor frame -> map frame).
 /// Beams with no hit get range +inf.
 LaserScan simulateScan(const SegmentMap& map, const SE2& sensor_pose, const LidarConfig& cfg);

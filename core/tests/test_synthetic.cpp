@@ -76,10 +76,25 @@ void testSimulateScan() {
   CHECK_NEAR(cs.ranges[270], 1.0, 1e-9);  // bearing +pi/2
 }
 
+void testInterpolatePath() {
+  const auto p = interpolatePath({{0, 0}, {1, 0}, {1, 1}}, 0.25, 0.5);
+  // 4 steps, turn of pi/2 in ceil(1.571 / 0.5) = 4 steps, 4 steps.
+  CHECK(p.size() == 1 + 4 + 4 + 4);
+  CHECK(p.front().isApprox(SE2(0, 0, 0)));
+  CHECK(p.back().isApprox(SE2(1, 1, kPi / 2)));
+  for (std::size_t i = 1; i < p.size(); ++i) {
+    CHECK((p[i].translation() - p[i - 1].translation()).norm() <= 0.25 + 1e-12);
+    CHECK(std::abs(wrapAngle(p[i].theta() - p[i - 1].theta())) <= 0.5 + 1e-12);
+  }
+  CHECK(interpolatePath({}).empty());
+  CHECK(interpolatePath({{2, 3}}).size() == 1);
+}
+
 }  // namespace
 
 int main() {
   testRaycast();
   testSimulateScan();
+  testInterpolatePath();
   TEST_MAIN_END();
 }
