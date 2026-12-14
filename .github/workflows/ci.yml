@@ -12,6 +12,10 @@ jobs:
       - run: cmake -S core -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build -j
       - run: ctest --test-dir build --output-on-failure
+      - name: Evaluation scripts (pytest)
+        run: |
+          sudo apt-get install -y python3-numpy python3-pytest
+          python3 -m pytest eval -q
       - name: Gazebo world matches the core layout
         run: |
           ./build/mfslam_export_layout office_floor | diff - sim/layouts/office_floor.txt
@@ -63,16 +67,17 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           colcon build --base-paths ros2 --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
-      - name: Headless smoke test (sensors may need a GPU; informational)
-        continue-on-error: true
-        timeout-minutes: 5
+      - name: Gazebo end-to-end (short tour with SLAM, evaluated against ground truth)
+        timeout-minutes: 25
         shell: bash
         run: |
+          apt-get install -y python3-numpy
           source install/setup.bash
-          ros2 launch mfslam_gazebo building.launch.py gui:=false rviz:=false slam:=false > gz.log 2>&1 &
-          sleep 40
-          for t in /clock /pressure /odom /scan; do
-            echo "== $t"; timeout 10 ros2 topic echo --once $t --field header 2>&1 | head -5 || echo "no message on $t"
-          done
-          kill -INT %1; sleep 5; kill -KILL %1 2>/dev/null || true
-          tail -40 gz.log
+          ros2/mfslam_gazebo/test/gazebo_check.sh "$GITHUB_WORKSPACE/gazebo_run"
+      - name: Upload the Gazebo run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gazebo-run
+          path: gazebo_run
+          if-no-files-found: ignore
