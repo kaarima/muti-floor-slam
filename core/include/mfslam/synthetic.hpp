@@ -96,6 +96,24 @@ struct BarometerConfig {
 /// Barometric altitude for every sample: true z + drift + noise.
 std::vector<double> simulateBarometer(const std::vector<TimedPose>& samples, const BarometerConfig& cfg);
 
+/// A building: one segment map per floor (at heights floor_heights) plus an
+/// elevator cabin. Scans are cast on the floor whose height is within
+/// on_floor_tolerance of the sensor; otherwise the robot is in the elevator
+/// and sees only the cabin walls around it.
+struct MultiFloorWorld {
+  std::vector<SegmentMap> floors;
+  std::vector<double> floor_heights;
+  double cabin_half_size = 0.75;
+  double on_floor_tolerance = 0.3;
+
+  /// Index of the floor at height z, or -1 between floors.
+  int floorAt(double z) const;
+  /// N floors with the same layout, floor_height apart.
+  static MultiFloorWorld identicalFloors(const SegmentMap& layout, int num_floors, double floor_height = 3.0);
+};
+
+LaserScan simulateScan(const MultiFloorWorld& world, const Pose4D& sensor_pose, const LidarConfig& cfg);
+
 /// Simulates a scan taken from sensor_pose (sensor frame -> map frame).
 /// Beams with no hit get range +inf.
 LaserScan simulateScan(const SegmentMap& map, const SE2& sensor_pose, const LidarConfig& cfg);

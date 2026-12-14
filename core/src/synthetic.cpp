@@ -205,4 +205,28 @@ LaserScan simulateScan(const SegmentMap& map, const SE2& pose, const LidarConfig
   return scan;
 }
 
+int MultiFloorWorld::floorAt(double z) const {
+  for (std::size_t i = 0; i < floor_heights.size(); ++i)
+    if (std::abs(z - floor_heights[i]) <= on_floor_tolerance) return static_cast<int>(i);
+  return -1;
+}
+
+MultiFloorWorld MultiFloorWorld::identicalFloors(const SegmentMap& layout, int n, double h) {
+  MultiFloorWorld w;
+  for (int i = 0; i < n; ++i) {
+    w.floors.push_back(layout);
+    w.floor_heights.push_back(i * h);
+  }
+  return w;
+}
+
+LaserScan simulateScan(const MultiFloorWorld& world, const Pose4D& pose, const LidarConfig& cfg) {
+  const int f = world.floorAt(pose.z());
+  if (f >= 0) return simulateScan(world.floors[f], pose.planar(), cfg);
+  SegmentMap cabin;
+  const double c = world.cabin_half_size;
+  cabin.addRectangle(pose.x() - c, pose.y() - c, pose.x() + c, pose.y() + c);
+  return simulateScan(cabin, pose.planar(), cfg);
+}
+
 }  // namespace mfslam
