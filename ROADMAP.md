@@ -13,9 +13,9 @@ Work top to bottom. Each item should end with code that builds and tests that pa
 - [x] Pose-graph data structures (nodes, odometry and loop edges, information matrices)
 - [x] Sparse Gauss-Newton solver (Eigen sparse Cholesky)
 - [x] Levenberg-Marquardt + robust kernels (Huber, Cauchy)
-- [ ] Scan-context or similar loop-closure detection
-- [ ] Occupancy grid mapping from optimized poses
-- [ ] Tests on synthetic trajectories (and g2o datasets, e.g. Intel / MIT)
+- [x] Scan-context or similar loop-closure detection
+- [x] Occupancy grid mapping from optimized poses
+- [x] Tests on synthetic trajectories (and g2o datasets, e.g. Intel / MIT)
 
 ## M3 – Multi-floor
 - [ ] 4-DoF (x, y, z, yaw) pose graph

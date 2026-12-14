@@ -19,6 +19,7 @@ ROS 2 Jazzy on top.
 - `ros2/`: ROS 2 packages (later)
 - `sim/`: Gazebo worlds with floors (later)
 - `docs/`: design notes
+- `scripts/`: helper scripts (`fetch_datasets.sh` gets the g2o benchmarks)
 
 ## build
 
@@ -28,4 +29,21 @@ cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
-roadmap: [ROADMAP.md](ROADMAP.md), progress: [PROGRESS.md](PROGRESS.md).
+optional: `./scripts/fetch_datasets.sh` first, so the Intel / MIT / CSAIL / M3500 / City10000 / ais2klinik
+benchmark test runs too (it skips otherwise).
+
+optimize any 2D g2o file:
+
+```bash
+./build/mfslam_optimize_g2o data/intel.g2o out.g2o          # Levenberg-Marquardt
+./build/mfslam_optimize_g2o data/MIT.g2o out.g2o --gn       # Gauss-Newton
+./build/mfslam_optimize_g2o graph.g2o out.g2o --cauchy 3    # robust kernel on loop edges
+```
+
+## what works so far
+
+- single-floor 2D SLAM (`mfslam::Slam2D`): ICP scan-to-map tracking, Scan Context loop closure, robust pose-graph back-end, occupancy grid export (ROS map_server format)
+- ~2-4 cm trajectory error on the synthetic office floor, with wheel odometry that drifts ~2 m
+- my solver hits the same optimum as an independent scipy solver on the standard g2o datasets
+
+roadmap: [ROADMAP.md](ROADMAP.md), progress: [PROGRESS.md](PROGRESS.md), design notes: [docs/](docs/).

@@ -2,6 +2,21 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-14 (evening)
+- Done: rest of M2. M2 complete.
+  - Scan Context loop detection (`LoopDetector`) with ICP verification, tight inlier test, ambiguity rejection (weak-direction and 180 deg restarts) and optional pose-prior search window.
+  - Log-odds occupancy grid with Bresenham ray tracing, auto-growing, PGM/YAML export for ROS `map_server`.
+  - `Slam2D`: full single-floor pipeline (scan-to-local-map ICP, keyframes, loop closure, LM + Cauchy back-end, map building). End-to-end test on a 60 m route through the synthetic office floor.
+  - Simulator: `officeFloor()` (corridor + 10 rooms) and `interpolatePath()`.
+  - g2o loader initialises vertex-less files by chaining edges; `mfslam_optimize_g2o` CLI; benchmark test on Intel, MIT, CSAIL, M3500, City10000, ais2klinik (`scripts/fetch_datasets.sh`, also run in CI).
+- Results: SLAM ATE 2.4 cm vs 4.4 cm without loop closure (mean of 4 seeds; wheel odometry alone 1.9 m), map precision >= 0.99. Benchmarks: GN converges in 4-26 iterations on all six datasets; optima match an independent scipy solver on Intel/CSAIL. Numbers in `docs/m2-pose-graph.md`.
+- Decisions:
+  - Loop verification uses inlier fraction at 10 cm, not ICP RMSE (wrong corridor matches had low RMSE).
+  - Kept the plain Nielsen LM after trying three "undamped step" variants (details in docs): LM is slower than GN on ais2klinik (0.003 % chi2 gap after 100 it) and MIT (171 it), but robust. GN for batch, LM online.
+  - Dataset files are fetched, not committed.
+- Untested / known gaps: fixed information on keyframe odometry edges (should come from the ICP Hessian in corridors). No real data yet.
+- Next: M3 – 4-DoF (x, y, z, yaw) pose graph, then floor-change detection from a z / IMU signal.
+
 ## 2026-12-14 (afternoon)
 - Done: first half of M2.
   - `PoseGraph2D`: nodes, odometry/loop edges with information matrices, analytic Jacobians (checked numerically), g2o read/write (`VERTEX_SE2`, `EDGE_SE2`, `FIX`).
