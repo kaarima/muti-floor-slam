@@ -10,9 +10,9 @@ Work top to bottom. Each item should end with code that builds and tests that pa
 - [x] Synthetic scan generator (simple 2D maps) for tests
 
 ## M2 – 2D pose graph
-- [ ] Pose-graph data structures (nodes, odometry and loop edges, information matrices)
-- [ ] Sparse Gauss-Newton solver (Eigen sparse Cholesky)
-- [ ] Levenberg-Marquardt + robust kernels (Huber, Cauchy)
+- [x] Pose-graph data structures (nodes, odometry and loop edges, information matrices)
+- [x] Sparse Gauss-Newton solver (Eigen sparse Cholesky)
+- [x] Levenberg-Marquardt + robust kernels (Huber, Cauchy)
 - [ ] Scan-context or similar loop-closure detection
 - [ ] Occupancy grid mapping from optimized poses
 - [ ] Tests on synthetic trajectories (and g2o datasets, e.g. Intel / MIT)
