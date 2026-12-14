@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <iostream>
 
 #include "mfslam/optimizer2d.hpp"
@@ -82,6 +83,106 @@ void testDisconnectedFails() {
   CHECK(!r.message.empty());
 }
 
+void testKernels() {
+  for (RobustKernel k : {RobustKernel::None, RobustKernel::Huber, RobustKernel::Cauchy}) {
+    const double d = 1.5;
+    CHECK_NEAR(robustCost(k, d, 0.0), 0.0, 1e-15);
+    CHECK_NEAR(robustWeight(k, d, 0.0), 1.0, 1e-15);
+    for (double s : {0.1, 1.0, 2.25, 3.0, 10.0, 1000.0}) {
+      // weight = d rho / d s
+      const double h = 1e-6 * s;
+      const double num = (robustCost(k, d, s + h) - robustCost(k, d, s - h)) / (2 * h);
+      CHECK_NEAR(robustWeight(k, d, s), num, 1e-6);
+      CHECK(robustCost(k, d, s) <= s + 1e-12);  // kernels never exceed the quadratic
+    }
+  }
+  // Huber is quadratic inside the threshold.
+  CHECK_NEAR(robustCost(RobustKernel::Huber, 2.0, 3.0), 3.0, 0);
+  // Cauchy downweights big errors much more than Huber.
+  CHECK(robustWeight(RobustKernel::Cauchy, 1.0, 100.0) < robustWeight(RobustKernel::Huber, 1.0, 100.0));
+}
+
+void testLmMatchesGn() {
+  SyntheticGraphConfig cfg;
+  cfg.seed = 7;
+  SyntheticGraph a = makeSyntheticGraph(cfg);
+  SyntheticGraph b = makeSyntheticGraph(cfg);
+  const OptimizerResult rg = optimizeGaussNewton(a.graph);
+  OptimizerParams p;
+  p.method = OptimizerMethod::LevenbergMarquardt;
+  const OptimizerResult rl = optimize(b.graph, p);
+  std::cout << "GN chi2 " << rg.final_chi2 << " (" << rg.iterations << " it), LM chi2 " << rl.final_chi2 << " ("
+            << rl.iterations << " it)\n";
+  CHECK(rl.success && rl.converged);
+  CHECK_NEAR(rl.final_chi2, rg.final_chi2, 1e-6 * rg.final_chi2);
+  for (std::size_t i = 0; i < a.truth.size(); ++i)
+    CHECK(a.graph.nodes()[i].pose.isApprox(b.graph.nodes()[i].pose, 1e-5));
+}
+
+void testLmPoorInitialisation() {
+  // Large heading noise makes dead reckoning very wrong; LM must still reach
+  // a good solution and never increase the cost.
+  SyntheticGraphConfig cfg;
+  cfg.seed = 11;
+  cfg.odom_sigma_theta = 0.05;
+  SyntheticGraph sg = makeSyntheticGraph(cfg);
+  const double before = positionRmse(sg.graph, sg.truth);
+  OptimizerParams p;
+  p.max_iterations = 100;
+  const OptimizerResult r = optimize(sg.graph, p);
+  const double after = positionRmse(sg.graph, sg.truth);
+  std::cout << "poor init: RMSE " << before << " -> " << after << ", chi2 " << r.initial_chi2 << " -> "
+            << r.final_chi2 << " in " << r.iterations << " it\n";
+  CHECK(r.success);
+  CHECK(r.final_cost <= r.initial_cost);
+  CHECK(after < 0.25);
+}
+
+void testOutliers() {
+  SyntheticGraphConfig cfg;
+  cfg.seed = 5;
+  cfg.num_outlier_loops = 20;
+  const SyntheticGraph base = makeSyntheticGraph(cfg);
+  CHECK(base.outlier_edges.size() == 20);
+
+  SyntheticGraph plain = base;
+  OptimizerParams p;
+  const OptimizerResult r0 = optimize(plain.graph, p);
+  const double err_plain = positionRmse(plain.graph, plain.truth);
+
+  double err_robust[2];
+  int i = 0;
+  for (RobustKernel k : {RobustKernel::Huber, RobustKernel::Cauchy}) {
+    SyntheticGraph rob = base;
+    p.kernel = k;
+    p.kernel_width = 3.0;  // ~3 sigma in Mahalanobis distance
+    p.max_iterations = 100;
+    const OptimizerResult r = optimize(rob.graph, p);
+    CHECK(r.success);
+    err_robust[i] = positionRmse(rob.graph, rob.truth);
+    if (k == RobustKernel::Cauchy) {
+      // Outliers end up with tiny weights, inliers keep large ones.
+      const auto w = edgeWeights(rob.graph, p);
+      double max_out = 0.0;
+      for (std::size_t e : rob.outlier_edges) max_out = std::max(max_out, w[e]);
+      int low_inliers = 0;
+      for (std::size_t e = 0; e < w.size(); ++e)
+        if (std::find(rob.outlier_edges.begin(), rob.outlier_edges.end(), e) == rob.outlier_edges.end() &&
+            w[e] < 0.1)
+          ++low_inliers;
+      std::cout << "Cauchy: max outlier weight " << max_out << ", inliers with weight < 0.1: " << low_inliers << "\n";
+      CHECK(max_out < 0.01);
+      CHECK(low_inliers <= 2);
+    }
+    ++i;
+  }
+  std::cout << "outliers: RMSE none " << err_plain << " (chi2 " << r0.final_chi2 << "), Huber " << err_robust[0]
+            << ", Cauchy " << err_robust[1] << "\n";
+  CHECK(err_plain > 0.3);
+  CHECK(err_robust[1] < 0.15);
+  CHECK(err_robust[1] < 0.3 * err_plain);
+}
+
 }  // namespace
 
 int main() {
@@ -90,5 +191,9 @@ int main() {
   testGaugeWithoutFixedNode();
   testSyntheticOptimisation();
   testDisconnectedFails();
+  testKernels();
+  testLmMatchesGn();
+  testLmPoorInitialisation();
+  testOutliers();
   TEST_MAIN_END();
 }
