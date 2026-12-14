@@ -1,6 +1,7 @@
 """Gazebo (Harmonic) multi-floor office building with the mfslam robot.
 
-ros2 launch mfslam_gazebo building.launch.py [slam:=true] [tour:=true] [rviz:=true] [gui:=true]
+ros2 launch mfslam_gazebo building.launch.py [slam:=true] [tour:=true] [tour_route:=full|short]
+                                            [record:=DIR] [rviz:=true] [gui:=true]
 
 Starts Gazebo with worlds/office_building.sdf, spawns the robot on floor 0,
 bridges /scan /imu /pressure /odom /tf /cmd_vel /lift/cmd_pos /clock, publishes
@@ -26,6 +27,8 @@ def generate_launch_description():
     tour = LaunchConfiguration('tour')
     rviz = LaunchConfiguration('rviz')
     gui = LaunchConfiguration('gui')
+    route = LaunchConfiguration('tour_route')
+    record = LaunchConfiguration('record')
 
     gz_args = PythonExpression(["'-r ' + ('' if '", gui, "' == 'true' else '-s --headless-rendering ') + '", world, "'"])
 
@@ -34,6 +37,8 @@ def generate_launch_description():
         DeclareLaunchArgument('tour', default_value='false', description='Drive the scripted tour'),
         DeclareLaunchArgument('rviz', default_value='true', description='Start RViz'),
         DeclareLaunchArgument('gui', default_value='true', description='Gazebo GUI (false: server only)'),
+        DeclareLaunchArgument('tour_route', default_value='full', description='full or short'),
+        DeclareLaunchArgument('record', default_value='', description='directory to record estimate + ground truth'),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', PathJoinSubstitution([pkg, 'models'])),
 
         IncludeLaunchDescription(
@@ -60,5 +65,9 @@ def generate_launch_description():
             condition=IfCondition(slam)),
 
         Node(package='mfslam_gazebo', executable='tour.py', output='screen',
-             parameters=[{'use_sim_time': True}], condition=IfCondition(tour)),
+             parameters=[{'use_sim_time': True, 'route': route}], condition=IfCondition(tour)),
+
+        Node(package='mfslam_ros', executable='trajectory_recorder.py', output='screen',
+             parameters=[{'use_sim_time': True, 'output_dir': record}],
+             condition=IfCondition(PythonExpression(["'", record, "' != ''"]))),
     ])

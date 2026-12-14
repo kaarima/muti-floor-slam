@@ -20,12 +20,21 @@ FLOOR_HEIGHT = 3.0
 
 ROOM_LOOP = [('drive', 10, 7), ('drive', 10, 4.5), ('drive', 11, 2), ('drive', 7, 1.5),
              ('drive', 7, 5), ('drive', 10, 5), ('drive', 10, 7)]
-TOUR = (
-    [('wait', 3)] + ROOM_LOOP + [('drive', 20, 7), ('drive', 3, 7), ('drive', *LIFT), ('lift', 1)]
-    + [('drive', 3, 7), ('drive', 25, 7), ('drive', 3, 7), ('drive', *LIFT), ('lift', 2)]
-    + [('drive', 3, 7), ('drive', 20, 7), ('drive', 3, 7), ('drive', *LIFT), ('lift', 0)]
-    + [('drive', 3, 7), ('drive', 15, 7), ('drive', 3, 7), ('wait', 3)]
-)
+ROUTES = {
+    # All three floors and a room (about 10 minutes).
+    'full': (
+        [('wait', 3)] + ROOM_LOOP + [('drive', 20, 7), ('drive', 3, 7), ('drive', *LIFT), ('lift', 1)]
+        + [('drive', 3, 7), ('drive', 25, 7), ('drive', 3, 7), ('drive', *LIFT), ('lift', 2)]
+        + [('drive', 3, 7), ('drive', 20, 7), ('drive', 3, 7), ('drive', *LIFT), ('lift', 0)]
+        + [('drive', 3, 7), ('drive', 15, 7), ('drive', 3, 7), ('wait', 3)]
+    ),
+    # Floor 0 -> 1 -> 0 along the corridor (about 4 minutes, for CI).
+    'short': (
+        [('wait', 3), ('drive', 12, 7), ('drive', 3, 7), ('drive', *LIFT), ('lift', 1)]
+        + [('drive', 3, 7), ('drive', 12, 7), ('drive', 3, 7), ('drive', *LIFT), ('lift', 0)]
+        + [('drive', 3, 7), ('drive', 10, 7), ('wait', 3)]
+    ),
+}
 
 
 def wrap(a):
@@ -40,10 +49,15 @@ class Tour(Node):
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
         self.pose = None
         self.step = 0
+        route = self.declare_parameter('route', 'full').value
+        if route not in ROUTES:
+            raise ValueError(f'unknown route {route}, choose from {list(ROUTES)}')
+        self.tour = ROUTES[route]
         self.wait_until = None
+        self.finished = False
         self.speed = self.declare_parameter('speed', 0.4).value
         self.create_timer(0.05, self.control)
-        self.get_logger().info(f'tour with {len(TOUR)} steps')
+        self.get_logger().info(f'tour "{route}" with {len(self.tour)} steps')
 
     def on_odom(self, msg):
         q = msg.pose.pose.orientation
@@ -55,9 +69,9 @@ class Tour(Node):
         return self.get_clock().now().nanoseconds * 1e-9
 
     def control(self):
-        if self.pose is None or self.step >= len(TOUR):
+        if self.pose is None or self.step >= len(self.tour):
             return
-        action = TOUR[self.step]
+        action = self.tour[self.step]
         twist = Twist()
         if action[0] in ('wait', 'lift'):
             if self.wait_until is None:
@@ -83,7 +97,8 @@ class Tour(Node):
                 if abs(err) < 0.3:
                     twist.linear.x = min(self.speed, 0.8 * dist)
         self.cmd.publish(twist)
-        if self.step >= len(TOUR):
+        if self.step >= len(self.tour) and not self.finished:
+            self.finished = True
             self.cmd.publish(Twist())
             self.get_logger().info('tour finished')
 

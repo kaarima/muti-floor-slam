@@ -39,5 +39,6 @@ ament_target_dependencies(mfslam_sim_node rclcpp sensor_msgs nav_msgs geometry_m
 
 install(TARGETS mfslam_node mfslam_sim_node DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch config rviz DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/trajectory_recorder.py DESTINATION lib/${PROJECT_NAME})
 
 ament_package()
