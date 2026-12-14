@@ -10,6 +10,7 @@ find_package(Eigen3 3.3 REQUIRED NO_MODULE)
 add_library(mfslam_core
   src/version.cpp
   src/se2.cpp
+  src/scan.cpp
 )
 target_include_directories(mfslam_core PUBLIC include)
 target_link_libraries(mfslam_core PUBLIC Eigen3::Eigen)
