@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Runs one headless Gazebo tour with a SLAM system and records it.
+#   run_tour.sh SYSTEM ROUTE OUTPUT_DIR [MAX_SECONDS]
+# SYSTEM: mfslam | slam_toolbox. ROUTE: short | full.
+# Writes OUTPUT_DIR/{estimate.tum, ground_truth.tum, floors.csv, launch.log}.
+# Exit status 0 if the tour finished.
+set -uo pipefail
+system=$1 route=$2 out=$3 max=${4:-1500}
+mkdir -p "$out"
+log="$out/launch.log"
+export PYTHONUNBUFFERED=1 RCUTILS_LOGGING_BUFFERED_STREAM=0
+
+case "$system" in
+  mfslam) args=(slam:=true) ;;
+  slam_toolbox) args=(slam:=false baseline:=slam_toolbox) ;;
+  *) echo "unknown system $system"; exit 2 ;;
+esac
+ros2 launch mfslam_gazebo building.launch.py gui:=false rviz:=false tour:=true tour_route:="$route" \
+  record:="$out" "${args[@]}" > "$log" 2>&1 &
+pid=$!
+
+echo "[$system/$route] waiting for the tour to finish (log: $log)"
+finished=0
+for i in $(seq 1 "$max"); do
+  if grep -q "tour finished" "$log"; then finished=1; break; fi
+  if ! kill -0 $pid 2>/dev/null; then echo "launch exited early"; break; fi
+  if [ $((i % 30)) -eq 0 ]; then
+    echo "  ${i}s: $(wc -l < "$out/estimate.tum" 2>/dev/null || echo 0) poses recorded," \
+         "last tour message: $(grep -E 'lift to|tour' "$log" | tail -1 | cut -c1-100)"
+  fi
+  sleep 1
+done
+sleep 2
+
+kill -INT $pid
+for _ in $(seq 1 15); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+kill -KILL $pid 2>/dev/null; pkill -KILL -f "gz sim" 2>/dev/null; pkill -KILL -f parameter_bridge 2>/dev/null
+wait $pid 2>/dev/null
+
+echo "---- [$system] launch log (selected lines) ----"
+grep -E "mfslam\]|slam_toolbox\]|tour|lift|floor|ERROR|error|died" "$log" | tail -30
+[ $finished -eq 1 ] || { echo "FAIL: tour did not finish"; exit 1; }

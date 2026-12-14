@@ -2,6 +2,7 @@
 
 ros2 launch mfslam_gazebo building.launch.py [slam:=true] [tour:=true] [tour_route:=full|short]
                                             [record:=DIR] [rviz:=true] [gui:=true]
+                                            [baseline:=slam_toolbox slam:=false]
 
 Starts Gazebo with worlds/office_building.sdf, spawns the robot on floor 0,
 bridges /scan /imu /pressure /odom /tf /cmd_vel /lift/cmd_pos /clock, publishes
@@ -29,6 +30,7 @@ def generate_launch_description():
     gui = LaunchConfiguration('gui')
     route = LaunchConfiguration('tour_route')
     record = LaunchConfiguration('record')
+    baseline = LaunchConfiguration('baseline')
 
     gz_args = PythonExpression(["'-r ' + ('' if '", gui, "' == 'true' else '-s --headless-rendering ') + '", world, "'"])
 
@@ -39,6 +41,8 @@ def generate_launch_description():
         DeclareLaunchArgument('gui', default_value='true', description='Gazebo GUI (false: server only)'),
         DeclareLaunchArgument('tour_route', default_value='full', description='full or short'),
         DeclareLaunchArgument('record', default_value='', description='directory to record estimate + ground truth'),
+        DeclareLaunchArgument('baseline', default_value='none',
+                              description="'slam_toolbox' to run it instead of mfslam (use with slam:=false)"),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', PathJoinSubstitution([pkg, 'models'])),
 
         IncludeLaunchDescription(
@@ -63,6 +67,13 @@ def generate_launch_description():
                 PathJoinSubstitution([FindPackageShare('mfslam_ros'), 'launch', 'mfslam.launch.py'])),
             launch_arguments={'use_sim_time': 'true', 'rviz': rviz}.items(),
             condition=IfCondition(slam)),
+
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                PathJoinSubstitution([FindPackageShare('slam_toolbox'), 'launch', 'online_async_launch.py'])),
+            launch_arguments={'use_sim_time': 'true',
+                              'slam_params_file': PathJoinSubstitution([pkg, 'config', 'slam_toolbox.yaml'])}.items(),
+            condition=IfCondition(PythonExpression(["'", baseline, "' == 'slam_toolbox'"]))),
 
         Node(package='mfslam_gazebo', executable='tour.py', output='screen',
              parameters=[{'use_sim_time': True, 'route': route}], condition=IfCondition(tour)),
