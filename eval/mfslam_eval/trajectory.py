@@ -141,6 +141,24 @@ def ate(est, gt, max_dt=0.05, align=True):
         yaw_rmse=float(np.sqrt(np.mean(wrap(e.yaw - g.yaw) ** 2))), pairs=len(i))
 
 
+def error_timeline(est, gt, period=5.0, max_dt=0.05):
+    """Aligned estimate next to ground truth about every `period` seconds, to see
+    when an error appears. Rows: (t, gt Trajectory row, aligned estimate row,
+    position error). Uses the same alignment as ate()."""
+    i, j = associate(est.t, gt.t, max_dt)
+    if len(i) < 3:
+        raise ValueError(f'only {len(i)} matching timestamps')
+    e, g = est.subset(i), gt.subset(j)
+    e = transform(e, *align_4dof(e, g))
+    rows, next_t = [], -math.inf
+    for k in range(len(g)):
+        if g.t[k] >= next_t or k == len(g) - 1:
+            rows.append((float(g.t[k]), g.xyz[k].copy(), float(g.yaw[k]), e.xyz[k].copy(), float(e.yaw[k]),
+                         float(np.linalg.norm(e.xyz[k] - g.xyz[k]))))
+            next_t = g.t[k] + period
+    return rows
+
+
 @dataclass
 class RpeResult:
     trans_rmse: float  # m per segment
