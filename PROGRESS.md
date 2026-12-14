@@ -2,7 +2,7 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
-## 2026-12-15 (early morning)
+## 2026-12-14 (part 6)
 - Done: M3 – per-floor submaps, inter-floor constraints, online floor fusion.
   - `MultiFloorSlam`: one 4-DoF graph for the building; per-floor keyframes, loop detectors and local maps; InterFloor edges at transitions (odometry planar, barometric dz); relocalisation on arrival; fusion by appearance when that fails, with segment re-anchoring and repair of a wrong transition edge.
   - Simulator: `MultiFloorWorld` (floor maps + elevator cabin), timed scenarios.
@@ -14,7 +14,7 @@ Newest entry first. Each entry: what was done, decisions, what's next.
 - Known gaps: ~0.2 m drift at the end of a 27 m corridor visited once (fixed keyframe-edge information, should use the ICP Hessian); floor identity depends on the barometer.
 - Next: M3 last item, floor identification by appearance (identical floors need more than Scan Context: transition history + barometer level + appearance evidence); then the corridor information fix.
 
-## 2026-12-14 (late night)
+## 2026-12-14 (part 5)
 - Done: M3 – floor-change detection.
   - `FloorTracker`: vertical speed by sliding least squares on barometric altitude; hysteresis open/close; cancels "transitions" that don't rise half a floor in 20 s; start/end refined on the smoothed altitude; elevator vs stairs from planar motion during the transition.
   - Floor identity from a table of relative floor levels (level of previous floor + measured dz, matched within 0.8 m, else a new floor). Handles irregular heights (4.5 m lobby) and basements; ids stay stable, `rank()` gives the order by height.
@@ -24,7 +24,7 @@ Newest entry first. Each entry: what was done, decisions, what's next.
 - Untested: real barometer data (BMP388-class sensor planned). IMU vertical acceleration is not used yet; it would help sharpen transition timing.
 - Next: per-floor submaps and inter-floor constraints (multi-floor SLAM on top of `Slam2D`, `FloorTracker` and the 4-DoF graph).
 
-## 2026-12-14 (night)
+## 2026-12-14 (part 4)
 - Done: M3 – 4-DoF pose graph.
   - Solver refactored into a template (`detail/graph_optimizer.hpp`) over the pose dimension; 2D results unchanged (same chi2 and iteration counts on all six benchmarks).
   - `Pose4D` (x, y, z, yaw), `PoseGraph4D` with per-node floor labels, analytic Jacobians, text I/O (`VERTEX_XYZYAW` / `EDGE_XYZYAW`), `floorSubgraph()` for per-floor 2D maps, new `EdgeType::InterFloor` (robust kernel applies to it like to loops).
@@ -33,7 +33,7 @@ Newest entry first. Each entry: what was done, decisions, what's next.
 - Decisions: 4-DoF instead of 6-DoF (roll/pitch observable from gravity, as in VINS-Mono). Error ordered (x, y, z, yaw) like the parameters.
 - Next: floor-change detection from a z / barometer-like signal (elevator and stairs), then inter-floor constraints.
 
-## 2026-12-14 (evening)
+## 2026-12-14 (part 3)
 - Done: rest of M2. M2 complete.
   - Scan Context loop detection (`LoopDetector`) with ICP verification, tight inlier test, ambiguity rejection (weak-direction and 180 deg restarts) and optional pose-prior search window.
   - Log-odds occupancy grid with Bresenham ray tracing, auto-growing, PGM/YAML export for ROS `map_server`.
@@ -48,7 +48,7 @@ Newest entry first. Each entry: what was done, decisions, what's next.
 - Untested / known gaps: fixed information on keyframe odometry edges (should come from the ICP Hessian in corridors). No real data yet.
 - Next: M3 – 4-DoF (x, y, z, yaw) pose graph, then floor-change detection from a z / IMU signal.
 
-## 2026-12-14 (afternoon)
+## 2026-12-14 (part 2)
 - Done: first half of M2.
   - `PoseGraph2D`: nodes, odometry/loop edges with information matrices, analytic Jacobians (checked numerically), g2o read/write (`VERTEX_SE2`, `EDGE_SE2`, `FIX`).
   - `optimize()`: sparse Gauss-Newton and Levenberg-Marquardt on the normal equations, Eigen `SimplicialLDLT`, pattern analysed once.
@@ -62,7 +62,7 @@ Newest entry first. Each entry: what was done, decisions, what's next.
   - No node fixed -> the first node is held constant (gauge).
 - Next: loop-closure detection (Scan Context style descriptor), occupancy grid from optimised poses, then tests on Intel/MIT g2o datasets.
 
-## 2026-12-14 (morning)
+## 2026-12-14 (part 1)
 - Done: all of M1.
   - `SE2` (compose, inverse, between, exp/log, adjoint, angle wrapping) + tests against the matrix exponential.
   - `LaserScan` → point cloud, `transformPoints`, centroid voxel filter.
