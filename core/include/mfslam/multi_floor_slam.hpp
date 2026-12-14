@@ -1,0 +1,132 @@
+#pragma once
+// Online multi-floor 2D LiDAR SLAM.
+//
+// One 4-DoF pose graph holds the keyframes of all floors; every keyframe
+// carries a floor id from the FloorTracker (barometric altitude). Per floor
+// there is a separate loop detector, and scan matching only uses keyframes of
+// the current floor, so floors with identical layouts are never confused with
+// each other.
+//
+//  * On a floor: as Slam2D. Scan-to-local-map ICP (the local map is built from
+//    the current floor's keyframes near the robot), keyframes linked by
+//    odometry edges (z constrained to stay level), Scan Context loop closure
+//    within the floor.
+//  * During a transition (elevator / stairs): pose by wheel odometry only. The
+//    LiDAR sees a moving cabin or a stairwell, and no keyframes are made.
+//  * After a transition: the first keyframe is linked to the last one before
+//    by an InterFloor edge (planar motion from odometry, z = measured dz). On
+//    a floor seen before, the robot relocalises against that floor's
+//    keyframes and the match becomes a loop edge.
+//  * Every loop or relocalisation triggers a robust LM optimisation of the
+//    whole 4-DoF graph.
+
+#include <map>
+#include <optional>
+#include <vector>
+
+#include "mfslam/floor_tracker.hpp"
+#include "mfslam/icp.hpp"
+#include "mfslam/occupancy_grid.hpp"
+#include "mfslam/optimizer2d.hpp"
+#include "mfslam/pose_graph4d.hpp"
+#include "mfslam/scan.hpp"
+#include "mfslam/scan_context.hpp"
+#include "mfslam/slam2d.hpp"
+
+namespace mfslam {
+
+struct MultiFloorSlamParams {
+  Slam2DParams slam;  ///< front-end, keyframing, loop closure and optimiser settings
+  FloorTrackerParams floor;
+  double local_map_radius = 10.0;   ///< m, keyframes of the current floor used for tracking
+  double level_sigma_z = 0.02;      ///< z noise on same-floor edges (floors are level)
+  double transition_sigma_xy = 0.2; ///< planar noise of the odometry across a transition
+  double transition_sigma_yaw = 0.03;
+  double transition_sigma_z = 0.15; ///< barometric dz noise
+  double relocalization_radius = 4.0;  ///< m, search window on a known floor
+  /// With wheel odometry, ICP corrections larger than this (per scan) are
+  /// rejected: the scan does not show the floor (e.g. elevator cabin before
+  /// the transition is detected).
+  double max_icp_correction = 0.15;      ///< m
+  double max_icp_correction_angle = 0.1; ///< rad
+
+  MultiFloorSlamParams();
+};
+
+struct FloorKeyframe {
+  int id = 0;
+  int floor = 0;
+  double t = 0.0;
+  LaserScan scan;
+  PointCloud2 points;
+};
+
+struct FloorSummary {
+  int floor = 0;
+  int keyframes = 0;
+  int loop_closures = 0;
+  double height = 0.0;  ///< mean z of its keyframes in the optimised graph
+};
+
+class MultiFloorSlam {
+ public:
+  explicit MultiFloorSlam(const MultiFloorSlamParams& p = MultiFloorSlamParams());
+
+  /// Altitude sample (barometer), typically at a higher rate than scans.
+  void processAltitude(double t, double altitude);
+  /// Scan with optional wheel odometry (planar pose in the odometry frame).
+  /// Returns the current pose estimate.
+  Pose4D processScan(double t, const LaserScan& scan, const std::optional<SE2>& odometry = std::nullopt);
+
+  const Pose4D& pose() const { return pose_; }
+  int currentFloor() const { return tracker_.currentFloor(); }
+  bool inTransition() const { return tracker_.inTransition(); }
+  const PoseGraph4D& graph() const { return graph_; }
+  const std::vector<FloorKeyframe>& keyframes() const { return keyframes_; }
+  const std::vector<FloorEvent>& floorEvents() const { return events_; }
+  const FloorTracker& floorTracker() const { return tracker_; }
+  int numLoopClosures() const { return num_loops_; }
+  int numRelocalizations() const { return num_relocs_; }
+  std::vector<FloorSummary> floors() const;
+
+  /// Occupancy grid of one floor from its keyframes at their current estimates.
+  OccupancyGrid floorMap(int floor, const OccupancyGridParams& p = OccupancyGridParams()) const;
+
+ private:
+  struct FloorData {
+    LoopDetector detector;
+    std::vector<int> keyframe_ids;
+    int loops = 0;
+  };
+
+  PointCloud2 preprocess(const LaserScan& scan) const;
+  FloorData& floorData(int floor);
+  void addKeyframe(double t, const LaserScan& scan, const PointCloud2& pts);
+  /// Loop closure within the keyframe's floor; `relocalize` = just arrived on
+  /// a known floor (search all of its keyframes near the estimate).
+  bool tryLoopClosure(int id, const PointCloud2& pts, bool relocalize);
+  void runOptimisation();
+  void rebuildLocalMap();
+
+  MultiFloorSlamParams p_;
+  FloorTracker tracker_;
+  PoseGraph4D graph_;
+  std::vector<FloorKeyframe> keyframes_;
+  std::map<int, FloorData> floors_;
+  std::vector<FloorEvent> events_;
+
+  Icp2D local_map_;
+  bool local_map_valid_ = false;
+
+  Pose4D pose_;
+  SE2 last_motion_;
+  std::optional<SE2> last_odom_;
+  bool initialised_ = false;
+  int last_keyframe_ = -1;
+  /// Set by a floor event; consumed by the next keyframe.
+  std::optional<FloorEvent> pending_transition_;
+  int num_loops_ = 0;
+  int num_relocs_ = 0;
+};
+
+}  // namespace mfslam

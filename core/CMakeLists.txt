@@ -24,6 +24,7 @@ add_library(mfslam_core
   src/pose_graph4d.cpp
   src/optimizer4d.cpp
   src/floor_tracker.cpp
+  src/multi_floor_slam.cpp
 )
 target_include_directories(mfslam_core PUBLIC include)
 target_link_libraries(mfslam_core PUBLIC Eigen3::Eigen)
