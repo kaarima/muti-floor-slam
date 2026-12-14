@@ -27,8 +27,10 @@
       <direction>-0.3 0.2 -0.9</direction>
     </light>
 
+    <!-- Below the ground floor slab (bottom of the lift pit). -->
     <model name="ground">
       <static>true</static>
+      <pose>0 0 -0.5 0 0 0</pose>
       <link name="link">
         <collision name="collision"><geometry><plane><normal>0 0 1</normal><size>200 200</size></plane></geometry></collision>
         <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>200 200</size></plane></geometry>
@@ -595,6 +597,30 @@
         <collision name="collision"><geometry><box><size>1.1000 0.1000 2.6000</size></box></geometry></collision>
         <visual name="visual"><geometry><box><size>1.1000 0.1000 2.6000</size></box></geometry>
           <material><ambient>0.8 0.8 0.8 1</ambient><diffuse>0.8 0.8 0.8 1</diffuse></material></visual>
+      </link>
+      <link name="slab_0">
+        <pose>18.3750 7.0000 -0.1000 0 0 0.000000</pose>
+        <collision name="collision"><geometry><box><size>33.2500 24.0000 0.2000</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>33.2500 24.0000 0.2000</size></box></geometry>
+          <material><ambient>0.6 0.6 0.55 1</ambient><diffuse>0.6 0.6 0.55 1</diffuse></material></visual>
+      </link>
+      <link name="slab_1">
+        <pose>-1.6250 0.6250 -0.1000 0 0 0.000000</pose>
+        <collision name="collision"><geometry><box><size>6.7500 11.2500 0.2000</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>6.7500 11.2500 0.2000</size></box></geometry>
+          <material><ambient>0.6 0.6 0.55 1</ambient><diffuse>0.6 0.6 0.55 1</diffuse></material></visual>
+      </link>
+      <link name="slab_2">
+        <pose>-1.6250 13.3750 -0.1000 0 0 0.000000</pose>
+        <collision name="collision"><geometry><box><size>6.7500 11.2500 0.2000</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>6.7500 11.2500 0.2000</size></box></geometry>
+          <material><ambient>0.6 0.6 0.55 1</ambient><diffuse>0.6 0.6 0.55 1</diffuse></material></visual>
+      </link>
+      <link name="slab_3">
+        <pose>-2.3750 7.0000 -0.1000 0 0 0.000000</pose>
+        <collision name="collision"><geometry><box><size>5.2500 1.5000 0.2000</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>5.2500 1.5000 0.2000</size></box></geometry>
+          <material><ambient>0.6 0.6 0.55 1</ambient><diffuse>0.6 0.6 0.55 1</diffuse></material></visual>
       </link>
     </model>
     <model name="floor_1">
@@ -1777,10 +1803,10 @@
         <child>anchor</child>
       </joint>
       <link name="platform">
-        <pose>0 0 0.010 0 0 0</pose>
+        <pose>0 0 -0.050 0 0 0</pose>
         <inertial><mass>50.0</mass><inertia><ixx>10</ixx><iyy>10</iyy><izz>20</izz></inertia></inertial>
-        <collision name="collision"><geometry><box><size>1.400 1.400 0.02</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>1.400 1.400 0.02</size></box></geometry>
+        <collision name="collision"><geometry><box><size>1.480 1.480 0.1</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>1.480 1.480 0.1</size></box></geometry>
           <material><ambient>0.2 0.4 0.8 1</ambient><diffuse>0.2 0.4 0.8 1</diffuse></material></visual>
       </link>
       <joint name="lift_joint" type="prismatic">
@@ -1801,6 +1827,10 @@
         <d_gain>0.0</d_gain>
         <cmd_max>0.6</cmd_max>
         <cmd_min>-0.6</cmd_min>
+      </plugin>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+        <topic>/lift/joint_state</topic>
+        <joint_name>lift_joint</joint_name>
       </plugin>
     </model>
   </world>

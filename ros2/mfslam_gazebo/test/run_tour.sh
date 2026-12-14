@@ -38,5 +38,17 @@ kill -KILL $pid 2>/dev/null; pkill -KILL -f "gz sim" 2>/dev/null; pkill -KILL -f
 wait $pid 2>/dev/null
 
 echo "---- [$system] launch log (selected lines) ----"
-grep -E "mfslam\]|slam_toolbox\]|tour|lift|floor|ERROR|error|died" "$log" | tail -30
+grep -E "mfslam\]|slam_toolbox\]|tour|lift|reached|floor|ERROR|error|died|poses recorded" "$log" | tail -45
+if [ -s "$out/ground_truth.tum" ]; then
+  echo "---- ground truth summary ----"
+  python3 - "$out/ground_truth.tum" <<'PY'
+import sys
+rows = [list(map(float, l.split())) for l in open(sys.argv[1]) if l.strip() and not l.startswith('#')]
+t = [r[0] for r in rows]; z = [r[3] for r in rows]
+print(f"{len(rows)} samples, t {t[0]:.1f}..{t[-1]:.1f} s, z {min(z):.2f}..{max(z):.2f} m")
+for k in range(3):
+    n = sum(1 for v in z if abs(v - z[0] - 3 * k) < 0.3)
+    print(f"  near floor {k}: {n} samples")
+PY
+fi
 [ $finished -eq 1 ] || { echo "FAIL: tour did not finish"; exit 1; }

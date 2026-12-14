@@ -8,8 +8,10 @@ layout. Every floor gets the same walls plus a little furniture of its own
 
 Floors are 3 m apart. A lift platform at the west end of the corridor moves
 between floors (prismatic joint, gz-sim JointPositionController in velocity
-mode, commanded on the gz topic /lift/cmd_pos in metres). The floor slabs have
-an opening above the platform.
+mode, commanded on the gz topic /lift/cmd_pos in metres; position on
+/lift/joint_state). Every floor, the ground floor included, is a slab with an
+opening for the shaft, and the platform top is flush with the floor at every
+level (a 2 cm lip stopped the robot's caster in the first version).
 
 Usage: sim/generate_world.py [--floors 3] [--layout FILE] [--out FILE]
 """
@@ -28,7 +30,9 @@ WALL_THICKNESS = 0.1
 SLAB_THICKNESS = 0.2
 BUILDING = (0.0, 0.0, 30.0, 14.0)      # x0, y0, x1, y1 of the footprint
 SHAFT = (0.25, 6.25, 1.75, 7.75)       # lift opening in the slabs
-PLATFORM_THICKNESS = 0.02
+PLATFORM_THICKNESS = 0.1   # top flush with the floor at every level (the ground has a pit)
+PLATFORM_GAP = 0.01        # between platform and shaft edge
+GROUND_MARGIN = 5.0        # ground slab around the building footprint
 
 # Furniture that differs between floors (x0, y0, x1, y1), same as the core
 # tests and mfslam_sim_node.
@@ -65,6 +69,18 @@ def box_link(name, cx, cy, cz, sx, sy, sz, yaw=0.0, color='0.8 0.8 0.8 1'):
 """
 
 
+def slab_pieces(x0, y0, x1, y1):
+    """Rectangle (x0, y0, x1, y1) minus the shaft opening, as four boxes."""
+    sx0, sy0, sx1, sy1 = SHAFT
+    pieces = [
+        (sx1, y0, x1, y1),     # east of the shaft
+        (x0, y0, sx1, sy0),    # south-west
+        (x0, sy1, sx1, y1),    # north-west
+        (x0, sy0, sx0, sy1),   # west strip
+    ]
+    return [p for p in pieces if p[2] - p[0] > 1e-6 and p[3] - p[1] > 1e-6]
+
+
 def floor_model(index, segments):
     z0 = index * FLOOR_HEIGHT
     links = []
@@ -76,21 +92,13 @@ def floor_model(index, segments):
         links.append(box_link(f'wall_{i}', (x0 + x1) / 2, (y0 + y1) / 2, z0 + WALL_HEIGHT / 2,
                               length + WALL_THICKNESS, WALL_THICKNESS, WALL_HEIGHT,
                               math.atan2(y1 - y0, x1 - x0)))
-    if index > 0:
-        # Slab around the shaft opening: four pieces.
-        bx0, by0, bx1, by1 = BUILDING
-        sx0, sy0, sx1, sy1 = SHAFT
-        zc = z0 - SLAB_THICKNESS / 2
-        pieces = [
-            (sx1, by0, bx1, by1),   # east of the shaft
-            (bx0, by0, sx1, sy0),   # south-west
-            (bx0, sy1, sx1, by1),   # north-west
-            (bx0, sy0, sx0, sy1),   # west strip
-        ]
-        for j, (px0, py0, px1, py1) in enumerate(pieces):
-            if px1 - px0 > 1e-6 and py1 - py0 > 1e-6:
-                links.append(box_link(f'slab_{j}', (px0 + px1) / 2, (py0 + py1) / 2, zc, px1 - px0, py1 - py0,
-                                      SLAB_THICKNESS, color='0.6 0.6 0.55 1'))
+    # Floor slab around the shaft opening (top at the floor level). The
+    # ground floor's slab extends beyond the building.
+    bx0, by0, bx1, by1 = BUILDING
+    m = GROUND_MARGIN if index == 0 else 0.0
+    for j, (px0, py0, px1, py1) in enumerate(slab_pieces(bx0 - m, by0 - m, bx1 + m, by1 + m)):
+        links.append(box_link(f'slab_{j}', (px0 + px1) / 2, (py0 + py1) / 2, z0 - SLAB_THICKNESS / 2, px1 - px0,
+                              py1 - py0, SLAB_THICKNESS, color='0.6 0.6 0.55 1'))
     return f"""    <model name="floor_{index}">
       <static>true</static>
 {''.join(links)}    </model>
@@ -100,7 +108,7 @@ def floor_model(index, segments):
 def lift_model(floors):
     sx0, sy0, sx1, sy1 = SHAFT
     cx, cy = (sx0 + sx1) / 2, (sy0 + sy1) / 2
-    size_x, size_y = sx1 - sx0 - 0.1, sy1 - sy0 - 0.1
+    size_x, size_y = sx1 - sx0 - 2 * PLATFORM_GAP, sy1 - sy0 - 2 * PLATFORM_GAP
     top = (floors - 1) * FLOOR_HEIGHT + 0.5
     return f"""    <model name="lift">
       <pose>{cx:.3f} {cy:.3f} 0 0 0 0</pose>
@@ -112,7 +120,7 @@ def lift_model(floors):
         <child>anchor</child>
       </joint>
       <link name="platform">
-        <pose>0 0 {PLATFORM_THICKNESS / 2:.3f} 0 0 0</pose>
+        <pose>0 0 {-PLATFORM_THICKNESS / 2:.3f} 0 0 0</pose>
         <inertial><mass>50.0</mass><inertia><ixx>10</ixx><iyy>10</iyy><izz>20</izz></inertia></inertial>
         <collision name="collision"><geometry><box><size>{size_x:.3f} {size_y:.3f} {PLATFORM_THICKNESS}</size></box></geometry></collision>
         <visual name="visual"><geometry><box><size>{size_x:.3f} {size_y:.3f} {PLATFORM_THICKNESS}</size></box></geometry>
@@ -136,6 +144,10 @@ def lift_model(floors):
         <d_gain>0.0</d_gain>
         <cmd_max>0.6</cmd_max>
         <cmd_min>-0.6</cmd_min>
+      </plugin>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+        <topic>/lift/joint_state</topic>
+        <joint_name>lift_joint</joint_name>
       </plugin>
     </model>
 """
@@ -172,8 +184,10 @@ def world(floors, segments):
       <direction>-0.3 0.2 -0.9</direction>
     </light>
 
+    <!-- Below the ground floor slab (bottom of the lift pit). -->
     <model name="ground">
       <static>true</static>
+      <pose>0 0 -0.5 0 0 0</pose>
       <link name="link">
         <collision name="collision"><geometry><plane><normal>0 0 1</normal><size>200 200</size></plane></geometry></collision>
         <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>200 200</size></plane></geometry>

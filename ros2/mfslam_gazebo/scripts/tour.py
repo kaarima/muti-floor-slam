@@ -12,6 +12,7 @@ import rclpy
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
+from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64
 
 SPAWN = (3.0, 7.0)
@@ -47,7 +48,13 @@ class Tour(Node):
         self.cmd = self.create_publisher(Twist, 'cmd_vel', 10)
         self.lift = self.create_publisher(Float64, 'lift/cmd_pos', 10)
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
+        self.create_subscription(Odometry, 'ground_truth', self.on_truth, 10)
+        self.create_subscription(JointState, 'lift/joint_state', self.on_lift, 10)
         self.pose = None
+        self.true_z = None
+        self.lift_pos = None
+        self.lift_target = None
+        self.lift_settled_since = None
         self.step = 0
         route = self.declare_parameter('route', 'full').value
         if route not in ROUTES:
@@ -65,6 +72,22 @@ class Tour(Node):
         # Odometry frame = spawn pose with yaw 0.
         self.pose = (msg.pose.pose.position.x + SPAWN[0], msg.pose.pose.position.y + SPAWN[1], yaw)
 
+    def on_truth(self, msg):
+        self.true_z = msg.pose.pose.position.z
+
+    def on_lift(self, msg):
+        if 'lift_joint' in msg.name:
+            self.lift_pos = msg.position[msg.name.index('lift_joint')]
+
+    def lift_arrived(self):
+        """True once the platform has been within 2 cm of the target for 2 s."""
+        if self.lift_pos is None or abs(self.lift_pos - self.lift_target) > 0.02:
+            self.lift_settled_since = None
+            return False
+        if self.lift_settled_since is None:
+            self.lift_settled_since = self.now()
+        return self.now() - self.lift_settled_since >= 2.0
+
     def now(self):
         return self.get_clock().now().nanoseconds * 1e-9
 
@@ -73,15 +96,24 @@ class Tour(Node):
             return
         action = self.tour[self.step]
         twist = Twist()
-        if action[0] in ('wait', 'lift'):
+        if action[0] == 'lift':
             if self.wait_until is None:
-                if action[0] == 'lift':
-                    self.lift.publish(Float64(data=action[1] * FLOOR_HEIGHT))
-                    self.get_logger().info(f'lift to floor {action[1]}')
-                    duration = 3.0 + FLOOR_HEIGHT * 2 / 0.6 + 4.0  # settle, ride (up to 2 floors), settle
-                else:
-                    duration = float(action[1])
-                self.wait_until = self.now() + duration
+                self.lift_target = action[1] * FLOOR_HEIGHT
+                self.lift.publish(Float64(data=self.lift_target))
+                self.get_logger().info(f'lift to floor {action[1]} (platform at {self.lift_pos}, robot z {self.true_z})')
+                self.wait_until = self.now() + 60.0  # give up after a minute
+            else:
+                self.lift.publish(Float64(data=self.lift_target))  # in case the first message was lost
+            arrived = self.lift_arrived()
+            if arrived or self.now() >= self.wait_until:
+                self.get_logger().info(
+                    f'lift {"arrived" if arrived else "TIMED OUT"}: platform at {self.lift_pos}, robot z {self.true_z}')
+                self.wait_until = None
+                self.lift_settled_since = None
+                self.step += 1
+        elif action[0] == 'wait':
+            if self.wait_until is None:
+                self.wait_until = self.now() + float(action[1])
             if self.now() >= self.wait_until:
                 self.wait_until = None
                 self.step += 1
@@ -90,6 +122,8 @@ class Tour(Node):
             dx, dy = action[1] - x, action[2] - y
             dist = math.hypot(dx, dy)
             if dist < 0.1:
+                self.get_logger().info(f'reached ({action[1]}, {action[2]}), odometry ({x:.2f}, {y:.2f}), '
+                                       f'robot z {self.true_z}')
                 self.step += 1
             else:
                 err = wrap(math.atan2(dy, dx) - yaw)
