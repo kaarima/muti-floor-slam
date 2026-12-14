@@ -6,6 +6,12 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:-$(mktemp -d)}
 "$here/run_tour.sh" mfslam short "$out" 900 || exit 1
+if [ -s "$out/odometry.tum" ]; then
+  echo "---- wheel odometry alone (x, y, yaw; for comparison) ----"
+  python3 "$here/../../../eval/evaluate.py" "$out/odometry.tum" "$out/ground_truth.tum" --planar --timeline 20 \
+    --json "$out/odometry.json"
+fi
+echo "---- mfslam ----"
 python3 "$here/../../../eval/evaluate.py" "$out/estimate.tum" "$out/ground_truth.tum" \
   --floors "$out/floors.csv" --num-floors 3 --expect-floors 0,1,0 \
   --min-floor-accuracy 0.9 --max-ate 0.2 --json "$out/result.json" --timeline 10
