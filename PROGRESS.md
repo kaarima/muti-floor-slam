@@ -14,8 +14,9 @@ Newest entry first. Each entry: what was done, decisions, what's next.
 - Decisions:
   - Replaces "wheel odometry only during transitions" (part 6). Reference scan instead of the previous scan: consecutive matches in a 1.5 m cabin add up their noise (about 3 deg while waiting). A match is kept only if RMS <= 0.05 m and close to odometry; otherwise the scan becomes the new reference.
   - The CI accuracy target (ATE < 0.2 m) stays.
-- Untested here: everything under `ros2/` (CI only). The Gazebo result after the two core fixes is in the next CI run.
-- Next: read that run; map quality metric in `eval/` (M5); the remaining planar drift on long corridors.
+- Results after the two core fixes (CI run on 26732e5, Gazebo job passes): ATE 0.056 m (xy 0.026 m, z 0.049 m), RPE 2.7 %, yaw rmse 0.2 deg; wheel odometry alone 1.99 m.
+- Untested here: everything under `ros2/` (CI only).
+- Next: map quality metric in `eval/` (M5); slam_toolbox baseline numbers from the benchmark workflow.
 
 ## 2026-12-14 (part 8)
 - Done: map persistence in core, and M4 items 1-2 (ROS 2 package, launch files, parameters, RViz config).
