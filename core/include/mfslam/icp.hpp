@@ -64,6 +64,7 @@ class Icp2D {
   /// point-to-line).
   void setTarget(const PointCloud2& target);
   const PointCloud2& target() const { return tree_.points(); }
+  const KdTree2D& tree() const { return tree_; }
   /// Unit normals of the target (point-to-line only); zero where invalid.
   const PointCloud2& targetNormals() const { return normals_; }
 
