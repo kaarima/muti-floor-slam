@@ -1,0 +1,56 @@
+#pragma once
+// Synthetic 2D worlds made of line segments and a ray-casting LiDAR, used to
+// generate ground-truth scans for tests.
+
+#include <cstdint>
+#include <vector>
+
+#include "mfslam/scan.hpp"
+#include "mfslam/se2.hpp"
+
+namespace mfslam {
+
+struct Segment {
+  Point2 a, b;
+};
+
+class SegmentMap {
+ public:
+  void addSegment(const Point2& a, const Point2& b) { segments_.push_back({a, b}); }
+  /// Closed polygon through the given vertices.
+  void addPolygon(const std::vector<Point2>& vertices);
+  /// Axis-aligned rectangle with corners (x0, y0) and (x1, y1).
+  void addRectangle(double x0, double y0, double x1, double y1);
+
+  const std::vector<Segment>& segments() const { return segments_; }
+
+  /// Distance along the ray from origin in direction angle to the first
+  /// segment hit, or +inf if nothing is hit within max_range.
+  double raycast(const Point2& origin, double angle, double max_range) const;
+
+  /// A 10 m x 8 m room with an internal wall, two boxes and a slanted wall;
+  /// asymmetric so scan matching is well constrained.
+  static SegmentMap officeRoom();
+  /// A long featureless corridor (degenerate along x), for testing failure modes.
+  static SegmentMap corridor(double length = 40.0, double width = 2.0);
+
+ private:
+  std::vector<Segment> segments_;
+};
+
+struct LidarConfig {
+  int num_beams = 360;
+  double angle_min = -3.14159265358979323846;
+  double fov = 2.0 * 3.14159265358979323846;  ///< total field of view (rad)
+  double range_min = 0.1;
+  double range_max = 12.0;
+  double range_noise_std = 0.0;  ///< additive Gaussian noise on ranges (m)
+  double dropout_prob = 0.0;     ///< probability a beam returns no echo
+  std::uint32_t seed = 1;
+};
+
+/// Simulates a scan taken from sensor_pose (sensor frame -> map frame).
+/// Beams with no hit get range +inf.
+LaserScan simulateScan(const SegmentMap& map, const SE2& sensor_pose, const LidarConfig& cfg);
+
+}  // namespace mfslam
