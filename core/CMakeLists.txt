@@ -15,6 +15,8 @@ add_library(mfslam_core
   src/synthetic.cpp
   src/icp.cpp
   src/pose_graph2d.cpp
+  src/synthetic_graph.cpp
+  src/optimizer2d.cpp
 )
 target_include_directories(mfslam_core PUBLIC include)
 target_link_libraries(mfslam_core PUBLIC Eigen3::Eigen)
