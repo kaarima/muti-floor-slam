@@ -33,3 +33,11 @@ foreach(src ${TEST_SOURCES})
   target_link_libraries(${name} PRIVATE mfslam_core)
   add_test(NAME ${name} COMMAND ${name})
 endforeach()
+
+# Command-line tools
+add_executable(mfslam_optimize_g2o tools/optimize_g2o.cpp)
+target_link_libraries(mfslam_optimize_g2o PRIVATE mfslam_core)
+
+# Benchmark datasets (scripts/fetch_datasets.sh); the test skips without them.
+target_compile_definitions(test_g2o_datasets PRIVATE MFSLAM_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data")
+set_tests_properties(test_g2o_datasets PROPERTIES SKIP_RETURN_CODE 77)
