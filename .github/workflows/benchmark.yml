@@ -1,0 +1,43 @@
+name: Benchmark
+# mfslam vs baselines on the Gazebo multi-floor building. Slow (two full
+# tours), so it runs on demand and weekly, not on every push.
+on:
+  workflow_dispatch:
+    inputs:
+      route:
+        description: 'Tour route (short or full)'
+        default: 'full'
+  schedule:
+    - cron: '23 3 * * 1'
+
+jobs:
+  gazebo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container: ros:jazzy-ros-base
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          apt-get update
+          rosdep update --rosdistro jazzy
+          rosdep install --from-paths ros2 --ignore-src -y --rosdistro jazzy --skip-keys rviz2
+          apt-get install -y ros-jazzy-slam-toolbox python3-numpy
+      - name: Build
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --base-paths ros2 --cmake-args -DCMAKE_BUILD_TYPE=Release
+      - name: Run the tours and compare
+        shell: bash
+        run: |
+          source install/setup.bash
+          ros2/mfslam_gazebo/test/benchmark.sh "${{ github.event.inputs.route || 'full' }}" "$GITHUB_WORKSPACE/benchmark"
+          cat "$GITHUB_WORKSPACE/benchmark/comparison.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload runs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark
+          path: benchmark
+          if-no-files-found: ignore

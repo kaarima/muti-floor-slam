@@ -1,0 +1,141 @@
+#include <iostream>
+#include <vector>
+
+#include "mfslam/floor_tracker.hpp"
+#include "mfslam/synthetic.hpp"
+#include "test_util.hpp"
+
+using namespace mfslam;
+
+namespace {
+
+std::vector<FloorEvent> run(const std::vector<TimedPose>& s, const BarometerConfig& baro, FloorTracker& tracker,
+                            std::vector<int>* floor_trace = nullptr) {
+  const std::vector<double> alt = simulateBarometer(s, baro);
+  std::vector<FloorEvent> events;
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    if (auto ev = tracker.update(s[i].t, alt[i], Point2(s[i].pose.x(), s[i].pose.y()))) events.push_back(*ev);
+    if (floor_trace) floor_trace->push_back(tracker.inTransition() ? -100 : tracker.currentFloor());
+  }
+  return events;
+}
+
+void testBuildingTour() {
+  // Floor 0 -> elevator up -> floor 1 -> elevator up -> floor 2 -> stairs
+  // down -> floor 1 -> elevator down -> floor 0.
+  for (std::uint32_t seed = 1; seed <= 5; ++seed) {
+    ScenarioBuilder b(Pose4D(0, 0, 0, 0));
+    b.drive({10, 0}).drive({10, 5}).drive({2, 5}).drive({2, 0}).wait(3).elevator(3.0).wait(3);
+    b.drive({8, 0}).drive({8, 4}).drive({2, 4}).drive({2, 0}).wait(3).elevator(3.0).wait(3);
+    b.drive({6, 0}).drive({6, 3}).stairs({12, 3}, -3.0).wait(1);
+    b.drive({12, 0}).drive({2, 0}).wait(3).elevator(-3.0).wait(3).drive({5, 0}).wait(3);
+
+    BarometerConfig baro;
+    baro.seed = seed;
+    FloorTracker tracker;
+    const auto ev = run(b.samples(), baro, tracker);
+    std::cout << "tour seed " << seed << ": " << ev.size() << " events:";
+    for (const auto& e : ev)
+      std::cout << " [" << e.from_floor << "->" << e.to_floor << (e.type == TransitionType::Elevator ? " elev" : " stairs")
+                << " dz " << e.dz << " t " << e.t_start << ".." << e.t_end << "]";
+    std::cout << "\n";
+    CHECK(ev.size() == 4);
+    if (ev.size() != 4) continue;
+    CHECK(ev[0].from_floor == 0 && ev[0].to_floor == 1 && ev[0].new_floor);
+    CHECK(ev[1].from_floor == 1 && ev[1].to_floor == 2 && ev[1].new_floor);
+    CHECK(ev[2].from_floor == 2 && ev[2].to_floor == 1 && !ev[2].new_floor);
+    CHECK(ev[3].from_floor == 1 && ev[3].to_floor == 0 && !ev[3].new_floor);
+    CHECK(ev[0].type == TransitionType::Elevator && ev[1].type == TransitionType::Elevator);
+    CHECK(ev[2].type == TransitionType::Stairs && ev[3].type == TransitionType::Elevator);
+    for (const auto& e : ev) CHECK(std::abs(std::abs(e.dz) - 3.0) < 0.4);
+    CHECK(tracker.currentFloor() == 0);
+    CHECK(tracker.levels().size() == 3);
+    CHECK(tracker.rank(2) == 2 && tracker.rank(0) == 0);
+  }
+}
+
+void testEventTiming() {
+  // Elevator ride starts at a known time; the event must bracket it.
+  ScenarioBuilder b(Pose4D(0, 0, 0, 0));
+  b.wait(20);
+  const double t0 = b.samples().back().t;
+  b.elevator(6.0, 1.0);
+  const double t1 = b.samples().back().t;
+  b.wait(20);
+  BarometerConfig baro;
+  FloorTracker tracker;
+  const auto ev = run(b.samples(), baro, tracker);
+  CHECK(ev.size() == 1);
+  if (ev.size() == 1) {
+    std::cout << "ride " << t0 << ".." << t1 << " s, detected " << ev[0].t_start << ".." << ev[0].t_end << " s\n";
+    CHECK(std::abs(ev[0].t_start - t0) < 2.5);
+    CHECK(std::abs(ev[0].t_end - t1) < 3.0);
+    CHECK(ev[0].to_floor == 1 && ev[0].new_floor);  // two floors up in one ride: still one new level
+    CHECK(std::abs(ev[0].dz - 6.0) < 0.3);
+  }
+}
+
+void testNoFalseAlarms() {
+  // 30 minutes on one floor, noisy and drifting barometer, plus a 0.6 m ramp:
+  // no floor change may be reported.
+  ScenarioBuilder b(Pose4D(0, 0, 0, 0), 10.0);
+  for (int lap = 0; lap < 45; ++lap) b.drive({20, 0}).drive({20, 10}).drive({0, 10}).drive({0, 0});
+  b.stairs({6, 0}, 0.6, 0.5).drive({0, 0}).stairs({-6, 0}, -0.6, 0.5);
+  for (std::uint32_t seed = 1; seed <= 3; ++seed) {
+    BarometerConfig baro;
+    baro.seed = seed;
+    baro.noise_std = 0.3;
+    baro.drift_rate = 6.0 / 3600;  // 6 m/h: a fast weather change
+    baro.random_walk = 0.01;
+    FloorTracker tracker;
+    const auto ev = run(b.samples(), baro, tracker);
+    std::cout << "flat run " << b.samples().back().t / 60 << " min, seed " << seed << ": " << ev.size()
+              << " events\n";
+    CHECK(ev.empty());
+    CHECK(tracker.currentFloor() == 0);
+  }
+}
+
+void testIrregularHeightsAndBasement() {
+  // Lobby 4.5 m high, then 3 m floors, and a basement 3.5 m below the lobby.
+  ScenarioBuilder b(Pose4D(0, 0, 0, 0));
+  b.wait(5).elevator(4.5).wait(5).elevator(3.0).wait(5).elevator(-7.5).wait(5).elevator(-3.5).wait(5)
+      .elevator(3.5).wait(5).elevator(7.5).wait(5);
+  BarometerConfig baro;
+  baro.seed = 7;
+  FloorTracker tracker;
+  std::vector<int> trace;
+  const auto ev = run(b.samples(), baro, tracker, &trace);
+  std::vector<int> floors;
+  for (const auto& e : ev) floors.push_back(e.to_floor);
+  CHECK((floors == std::vector<int>{1, 2, 0, -1, 0, 2}));
+  CHECK(tracker.levels().size() == 4);
+  CHECK(tracker.rank(-1) == 0 && tracker.rank(0) == 1 && tracker.rank(1) == 2 && tracker.rank(2) == 3);
+  for (const auto& l : tracker.levels()) {
+    const double expected = l.id == -1 ? -3.5 : l.id == 0 ? 0.0 : l.id == 1 ? 4.5 : 7.5;
+    CHECK(std::abs(l.height - expected) < 0.3);
+  }
+}
+
+void testBarometricAltitude() {
+  CHECK_NEAR(barometricAltitude(101325.0), 0.0, 1e-9);
+  // Near sea level ~12 Pa per metre: one 3 m floor is ~36 Pa.
+  const double h = barometricAltitude(101325.0 - 36.0);
+  CHECK(h > 2.8 && h < 3.2);
+  // Standard atmosphere: 89874.6 Pa at 1000 m.
+  CHECK_NEAR(barometricAltitude(89874.6), 1000.0, 1.0);
+  // Relative to another reference.
+  CHECK_NEAR(barometricAltitude(95000.0, 95000.0), 0.0, 1e-9);
+  CHECK(barometricAltitude(94900.0, 95000.0) > 8.0);
+}
+
+}  // namespace
+
+int main() {
+  testBarometricAltitude();
+  testBuildingTour();
+  testEventTiming();
+  testNoFalseAlarms();
+  testIrregularHeightsAndBasement();
+  TEST_MAIN_END();
+}

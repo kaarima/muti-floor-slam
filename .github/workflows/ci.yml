@@ -1,0 +1,90 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # A third-party repo on the runner image can fail `apt-get update`
+      # (seen: 403 from packages.microsoft.com); the Ubuntu indexes still update.
+      - run: (sudo apt-get update || true) && sudo apt-get install -y libeigen3-dev cmake g++
+      - run: ./scripts/fetch_datasets.sh || echo "datasets unavailable, the benchmark test will be skipped"
+      - run: cmake -S core -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build -j
+      - run: ctest --test-dir build --output-on-failure
+      - name: Evaluation scripts (pytest)
+        run: |
+          sudo apt-get install -y python3-numpy python3-pytest
+          python3 -m pytest eval -q
+      - name: Gazebo world matches the core layout
+        run: |
+          ./build/mfslam_export_layout office_floor | diff - sim/layouts/office_floor.txt
+          python3 sim/generate_world.py
+          git diff --exit-code ros2/mfslam_gazebo/worlds
+
+  ros2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: ros:jazzy-ros-base
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          apt-get update
+          rosdep update --rosdistro jazzy
+          rosdep install --from-paths ros2 --ignore-src -y --rosdistro jazzy --skip-keys rviz2
+      - name: Build
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --base-paths ros2 --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
+      - name: End-to-end demo (simulated two-floor building)
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          source install/setup.bash
+          ros2/mfslam_ros/test/demo_check.sh
+
+  gazebo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container: ros:jazzy-ros-base
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies (Gazebo Harmonic via ros_gz)
+        run: |
+          apt-get update
+          rosdep update --rosdistro jazzy
+          rosdep install --from-paths ros2 --ignore-src -y --rosdistro jazzy --skip-keys rviz2
+      - name: Validate SDF
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          gz sdf -k ros2/mfslam_gazebo/worlds/office_building.sdf
+          gz sdf -k ros2/mfslam_gazebo/models/mfslam_robot/model.sdf
+      - name: Build
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --base-paths ros2 --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
+      - name: Lift check (platform follows its speed command)
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          source install/setup.bash
+          ros2/mfslam_gazebo/test/lift_check.sh
+      - name: Gazebo end-to-end (short tour with SLAM, evaluated against ground truth)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          apt-get install -y python3-numpy
+          source install/setup.bash
+          ros2/mfslam_gazebo/test/gazebo_check.sh "$GITHUB_WORKSPACE/gazebo_run"
+      - name: Upload the Gazebo run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gazebo-run
+          path: gazebo_run
+          if-no-files-found: ignore
