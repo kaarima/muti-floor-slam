@@ -7,7 +7,10 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
 
-add_library(mfslam_core src/version.cpp)
+add_library(mfslam_core
+  src/version.cpp
+  src/se2.cpp
+)
 target_include_directories(mfslam_core PUBLIC include)
 target_link_libraries(mfslam_core PUBLIC Eigen3::Eigen)
 target_compile_options(mfslam_core PRIVATE -Wall -Wextra -Wpedantic)
