@@ -110,6 +110,7 @@ void MultiFloorSlam::addKeyframe(double t, const LaserScan& scan, const PointClo
       pose_ = Pose4D(pose_.planar(), graph_.node(known->second.keyframe_ids.back()).pose.z());
     graph_.addNode(id, pose_, false, floor);
     const Pose4D rel = prev.between(Pose4D(pose_.planar(), prev.z() + ev.dz));
+    transition_edge_ = static_cast<int>(graph_.numEdges());
     graph_.addEdge(last_keyframe_, id, rel,
                    information4D(p_.transition_sigma_xy, p_.transition_sigma_z, p_.transition_sigma_yaw),
                    EdgeType::InterFloor);
@@ -126,46 +127,98 @@ void MultiFloorSlam::addKeyframe(double t, const LaserScan& scan, const PointClo
   const bool known_floor = !fd.keyframe_ids.empty();
   fd.keyframe_ids.push_back(id);
 
-  if (after_transition && known_floor) {
-    if (tryLoopClosure(id, pts, true)) ++num_relocs_;
+  if (after_transition || id == 0) {
+    segment_start_ = id;
+    fusion_pending_ = after_transition && known_floor;
+  }
+  if (fusion_pending_) {
+    // On a floor seen before but not yet tied to its map: first search near
+    // the odometry estimate, then by appearance over the whole floor.
+    if (!tryLoopClosure(id, pts, after_transition ? LoopMode::Relocalize : LoopMode::Normal))
+      tryLoopClosure(id, pts, LoopMode::Appearance, /*register_keyframe=*/false);
   } else if (p_.slam.enable_loop_closure) {
-    tryLoopClosure(id, pts, false);
+    tryLoopClosure(id, pts, LoopMode::Normal);
   } else {
     fd.detector.addAndDetect(id, pts, pose_.planar());
   }
 }
 
-bool MultiFloorSlam::tryLoopClosure(int id, const PointCloud2& pts, bool relocalize) {
+bool MultiFloorSlam::tryLoopClosure(int id, const PointCloud2& pts, LoopMode mode, bool register_keyframe) {
   FloorData& fd = floorData(graph_.node(id).floor);
   const SE2 est = pose_.planar();
+  const LoopDetectorParams& lp = p_.slam.loop;
   std::optional<LoopClosure> lc;
-  if (!relocalize) {
+
+  auto verifyAgainst = [&](int k, const SE2& guess) {
+    auto v = verifyLoop(pts, keyframes_[k].points, guess, lp);
+    if (v) {
+      v->query_id = id;
+      v->match_id = k;
+      lc = v;
+    }
+    return v.has_value();
+  };
+
+  if (mode == LoopMode::Normal) {
     lc = fd.detector.addAndDetect(id, pts, est);
-  } else {
-    // Just arrived on a floor seen before: every keyframe of this floor near
-    // the odometry estimate is a candidate (all are old, none is "recent"),
-    // tried nearest first.
-    LoopDetectorParams lp = p_.slam.loop;
+  } else if (mode == LoopMode::Relocalize) {
+    // Just arrived: keyframes of this floor near the odometry estimate, nearest
+    // first (all are old, none is "recent").
     std::vector<std::pair<double, int>> cands;
     for (int k : fd.keyframe_ids) {
-      if (k == id) continue;
+      if (k >= segment_start_) continue;
       const double d = (graph_.node(k).pose.planar().translation() - est.translation()).norm();
       if (d <= p_.relocalization_radius) cands.emplace_back(d, k);
     }
     std::sort(cands.begin(), cands.end());
     if (cands.size() > 5) cands.resize(5);
-    for (const auto& [d, k] : cands) {
-      auto v = verifyLoop(pts, keyframes_[k].points, graph_.node(k).pose.planar().between(est), lp);
-      if (v) {
-        v->query_id = id;
-        v->match_id = k;
-        lc = v;
-        break;
-      }
+    for (const auto& [d, k] : cands)
+      if (verifyAgainst(k, graph_.node(k).pose.planar().between(est))) break;
+    if (register_keyframe) fd.detector.addAndDetect(id, pts, est);
+  } else {
+    // Appearance only: Scan Context over this floor's older keyframes, ICP
+    // from the descriptor yaw (the estimate may be far off).
+    const auto cands = fd.detector.candidates(ScanContext(pts, lp.sc), 0);
+    int tried = 0;
+    for (const auto& [k, m] : cands) {
+      if (k >= segment_start_ || m.distance > lp.max_distance) continue;
+      if (++tried > lp.max_verifications) break;
+      if (verifyAgainst(k, SE2(0.0, 0.0, m.yaw))) break;
     }
-    fd.detector.addAndDetect(id, pts, est);  // register the keyframe for later loops
+    if (register_keyframe) fd.detector.addAndDetect(id, pts, est);
   }
   if (!lc) return false;
+
+  // Joining the current segment to the floor's older map: move the whole
+  // segment rigidly so the match holds before optimising. Otherwise a large
+  // but correct correction looks like an outlier to the robust kernel.
+  const bool fuses = fusion_pending_ && lc->match_id < segment_start_;
+  if (fuses) {
+    const SE2 target = graph_.node(lc->match_id).pose.planar() * lc->transform;
+    const SE2 correction = target * graph_.node(id).pose.planar().inverse();
+    for (int k = segment_start_; k <= id; ++k) {
+      const Pose4D& p = graph_.node(k).pose;
+      graph_.setPose(k, Pose4D(correction * p.planar(), p.z()));
+    }
+    pose_ = Pose4D(correction * pose_.planar(), pose_.z());
+    fusion_pending_ = false;
+    ++num_relocs_;
+    // A correction far beyond the transition noise means the odometry across
+    // the transition was wrong (slip on stairs, robot carried, ...): keep the
+    // edge's height change, drop its planar part, which would otherwise bend
+    // the floor we came from.
+    if (transition_edge_ >= 0 &&
+        (correction.translation().norm() > 3.0 * p_.transition_sigma_xy ||
+         std::abs(correction.theta()) > 3.0 * p_.transition_sigma_yaw)) {
+      Matrix4d info = graph_.edges()[transition_edge_].information;
+      for (int i : {0, 1, 3}) {
+        info.row(i) *= 1e-6;
+        info.col(i) *= 1e-6;
+      }
+      graph_.setEdgeInformation(static_cast<std::size_t>(transition_edge_), info);
+      ++num_transition_fixes_;
+    }
+  }
 
   const Pose4D rel(lc->transform, 0.0);  // same floor: no height change
   graph_.addEdge(lc->match_id, lc->query_id, rel,
@@ -196,6 +249,9 @@ void MultiFloorSlam::rebuildLocalMap() {
     const auto& ids = it->second.keyframe_ids;
     int used = 0;
     for (auto k = ids.rbegin(); k != ids.rend() && used < p_.slam.local_map_keyframes; ++k) {
+      // Until the segment is fused, older keyframes of this floor are not
+      // aligned with it.
+      if (fusion_pending_ && *k < segment_start_) continue;
       const SE2 kp = graph_.node(*k).pose.planar();
       if ((kp.translation() - pose_.planar().translation()).norm() > p_.local_map_radius) continue;
       const auto world = transformPoints(keyframes_[*k].points, kp);

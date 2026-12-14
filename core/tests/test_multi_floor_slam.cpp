@@ -165,9 +165,84 @@ void testThreeIdenticalFloors() {
   }
 }
 
+void testFusionAfterOdometryLoss() {
+  // Up by elevator, back down by stairs further east; the wheel odometry
+  // jumps by 1.7 m and 20 deg on the stairs (slip). Relocalising near the
+  // estimate cannot work, so the floor-0 visit must be fused by appearance.
+  const SegmentMap layout = SegmentMap::officeFloor();
+  const MultiFloorWorld world = MultiFloorWorld::identicalFloors(layout, 2, 3.0);
+  ScenarioBuilder b(Pose4D(1.0, 7.0, 0.0, 0.0), 20.0);
+  b.drive({20, 7}).drive({10, 7}).drive({10, 4.5}).drive({11, 2}).drive({7, 1.5}).drive({7, 5}).drive({10, 5});
+  b.drive({10, 7}).drive({1, 7}).wait(3).elevator(3.0).wait(4);
+  b.drive({18, 7});
+  const std::size_t stairs_begin = b.samples().size();
+  b.stairs({24, 7}, -3.0, 0.3).wait(4);
+  const std::size_t slip_at = (stairs_begin + b.samples().size()) / 2 - 40;  // mid-stairs
+  b.drive({27, 7}).drive({3, 7}).wait(2);
+  const auto& truth = b.samples();
+
+  auto odom = wheelOdometry(truth, 5);
+  // Slip in the robot frame halfway down the stairs: from then on odometry is
+  // off by 1.7 m and 20 deg around where the robot was.
+  const SE2 slip(1.5, -0.8, 0.35);
+  const SE2 at = odom[slip_at];
+  for (std::size_t i = slip_at; i < odom.size(); ++i) odom[i] = at * slip * at.inverse() * odom[i];
+  BarometerConfig baro;
+  baro.seed = 5;
+  const auto alt = simulateBarometer(truth, baro);
+
+  MultiFloorSlamParams p;
+  p.slam.initial_pose = truth.front().pose.planar();
+  MultiFloorSlam slam(p);
+  LidarConfig lidar;
+  lidar.range_noise_std = 0.02;
+  std::vector<std::size_t> kf_sample;
+  bool was_pending = false;
+  for (std::size_t i = 0; i < truth.size(); ++i) {
+    slam.processAltitude(truth[i].t, alt[i]);
+    if (i % 2 != 0) continue;
+    lidar.seed = 900000 + i;
+    const std::size_t before = slam.keyframes().size();
+    slam.processScan(truth[i].t, simulateScan(world, truth[i].pose, lidar), odom[i]);
+    if (slam.keyframes().size() > before) kf_sample.push_back(i);
+    was_pending = was_pending || slam.fusionPending();
+  }
+  std::vector<int> to;
+  for (const auto& e : slam.floorEvents()) to.push_back(e.to_floor);
+  double max_err = 0.0, final_err = (slam.pose().translation().head<2>() - truth.back().pose.translation().head<2>()).norm();
+  for (std::size_t k = 0; k < kf_sample.size(); ++k)
+    max_err = std::max(max_err, (slam.graph().node(static_cast<int>(k)).pose.translation().head<2>() -
+                                 truth[kf_sample[k]].pose.translation().head<2>())
+                                    .norm());
+  const double prec = mapPrecision(slam.floorMap(0), layout, 0.15);
+  double max_err_f[2] = {0, 0};
+  for (std::size_t k = 0; k < kf_sample.size(); ++k) {
+    const auto& n = slam.graph().node(static_cast<int>(k));
+    const double e = (n.pose.translation().head<2>() - truth[kf_sample[k]].pose.translation().head<2>()).norm();
+    if (n.floor >= 0 && n.floor < 2) max_err_f[n.floor] = std::max(max_err_f[n.floor], e);
+  }
+  std::cout << "fusion test: events to";
+  for (int f : to) std::cout << " " << f;
+  std::cout << ", fusion was pending " << was_pending << ", fused " << slam.numRelocalizations()
+            << ", still pending " << slam.fusionPending() << ", transition fixes " << slam.numTransitionFixes()
+            << "; max keyframe error floor 0 " << max_err_f[0] << " m, floor 1 " << max_err_f[1] << " m, final "
+            << final_err << " m, floor 0 map precision " << prec << "\n";
+  CHECK((to == std::vector<int>{1, 0}));
+  CHECK(slam.floorEvents().size() == 2 && slam.floorEvents()[1].type == TransitionType::Stairs);
+  CHECK(was_pending);
+  CHECK(slam.numRelocalizations() == 1);
+  CHECK(!slam.fusionPending());
+  CHECK(slam.numTransitionFixes() == 1);
+  CHECK(final_err < 0.15);
+  CHECK(max_err_f[0] < 0.25);
+  CHECK(max_err_f[1] < 0.25);  // floor 1 must not be bent by the wrong stairs odometry
+  CHECK(prec > 0.85);
+}
+
 }  // namespace
 
 int main() {
   testThreeIdenticalFloors();
+  testFusionAfterOdometryLoss();
   TEST_MAIN_END();
 }

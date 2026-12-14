@@ -14,9 +14,15 @@
 //  * During a transition (elevator / stairs): pose by wheel odometry only. The
 //    LiDAR sees a moving cabin or a stairwell, and no keyframes are made.
 //  * After a transition: the first keyframe is linked to the last one before
-//    by an InterFloor edge (planar motion from odometry, z = measured dz). On
-//    a floor seen before, the robot relocalises against that floor's
-//    keyframes and the match becomes a loop edge.
+//    by an InterFloor edge (planar motion from odometry, z = measured dz).
+//  * Online floor fusion: on a floor seen before, the new visit is tied to
+//    that floor's map, first by relocalising near the odometry estimate, and
+//    if that fails (odometry lost on stairs, ...) by appearance on every
+//    following keyframe. On success the segment since arrival is moved onto
+//    the old map and the match becomes a loop edge. Until then the visit is
+//    tracked on its own keyframes only. If the correction is far larger than
+//    the transition noise, the planar part of the InterFloor edge is dropped
+//    (only its height change is kept).
 //  * Every loop or relocalisation triggers a robust LM optimisation of the
 //    whole 4-DoF graph.
 
@@ -86,7 +92,13 @@ class MultiFloorSlam {
   const std::vector<FloorEvent>& floorEvents() const { return events_; }
   const FloorTracker& floorTracker() const { return tracker_; }
   int numLoopClosures() const { return num_loops_; }
+  /// Times a floor visit was fused into that floor's existing map (on arrival
+  /// or later by appearance).
   int numRelocalizations() const { return num_relocs_; }
+  /// True while the current visit of a known floor is not yet fused.
+  bool fusionPending() const { return fusion_pending_; }
+  /// Transitions whose planar odometry was found wrong at fusion and dropped.
+  int numTransitionFixes() const { return num_transition_fixes_; }
   std::vector<FloorSummary> floors() const;
 
   /// Occupancy grid of one floor from its keyframes at their current estimates.
@@ -102,9 +114,14 @@ class MultiFloorSlam {
   PointCloud2 preprocess(const LaserScan& scan) const;
   FloorData& floorData(int floor);
   void addKeyframe(double t, const LaserScan& scan, const PointCloud2& pts);
-  /// Loop closure within the keyframe's floor; `relocalize` = just arrived on
-  /// a known floor (search all of its keyframes near the estimate).
-  bool tryLoopClosure(int id, const PointCloud2& pts, bool relocalize);
+  enum class LoopMode {
+    Normal,      ///< loop detector with the search window around the estimate
+    Relocalize,  ///< just arrived on a known floor: its keyframes near the estimate
+    Appearance   ///< Scan Context over the whole floor, no position prior
+  };
+  /// Loop closure within the keyframe's floor. A match with a keyframe older
+  /// than the current segment while fusion is pending fuses the segment.
+  bool tryLoopClosure(int id, const PointCloud2& pts, LoopMode mode, bool register_keyframe = true);
   void runOptimisation();
   void rebuildLocalMap();
 
@@ -127,6 +144,13 @@ class MultiFloorSlam {
   std::optional<FloorEvent> pending_transition_;
   int num_loops_ = 0;
   int num_relocs_ = 0;
+  /// First keyframe of the current floor visit.
+  int segment_start_ = 0;
+  /// On a known floor whose map the current segment is not yet tied to.
+  bool fusion_pending_ = false;
+  /// Index of the latest InterFloor edge, -1 if none.
+  int transition_edge_ = -1;
+  int num_transition_fixes_ = 0;
 };
 
 }  // namespace mfslam
