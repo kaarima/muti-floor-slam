@@ -18,6 +18,7 @@ add_library(mfslam_core
   src/synthetic_graph.cpp
   src/optimizer2d.cpp
   src/scan_context.cpp
+  src/occupancy_grid.cpp
 )
 target_include_directories(mfslam_core PUBLIC include)
 target_link_libraries(mfslam_core PUBLIC Eigen3::Eigen)
