@@ -67,7 +67,7 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           colcon build --base-paths ros2 --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
-      - name: Lift check (platform follows its position command)
+      - name: Lift check (platform follows its speed command)
         timeout-minutes: 5
         shell: bash
         run: |
