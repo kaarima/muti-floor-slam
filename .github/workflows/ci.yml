@@ -28,8 +28,8 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           colcon build --base-paths ros2 --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
-      - name: Check the node starts
+      - name: End-to-end demo (simulated two-floor building)
         shell: bash
         run: |
           source install/setup.bash
-          timeout 5 ros2 run mfslam_ros mfslam_node --ros-args -p pressure_topic:=pressure || [ $? -eq 124 ]
+          ros2/mfslam_ros/test/demo_check.sh

@@ -18,6 +18,7 @@ find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(rosgraph_msgs REQUIRED)
 
 # The ROS-free core library from this repository (tests and tools are not
 # built when it is embedded).
@@ -29,7 +30,14 @@ target_compile_options(mfslam_node PRIVATE -Wall -Wextra)
 target_link_libraries(mfslam_node mfslam_core)
 ament_target_dependencies(mfslam_node rclcpp sensor_msgs nav_msgs geometry_msgs std_msgs std_srvs tf2 tf2_ros)
 
-install(TARGETS mfslam_node DESTINATION lib/${PROJECT_NAME})
+# Simulator node (core multi-floor simulator replayed as ROS topics).
+add_executable(mfslam_sim_node src/sim_node.cpp src/conversions.cpp)
+target_include_directories(mfslam_sim_node PRIVATE include)
+target_compile_options(mfslam_sim_node PRIVATE -Wall -Wextra)
+target_link_libraries(mfslam_sim_node mfslam_core)
+ament_target_dependencies(mfslam_sim_node rclcpp sensor_msgs geometry_msgs rosgraph_msgs tf2 tf2_ros)
+
+install(TARGETS mfslam_node mfslam_sim_node DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch config rviz DESTINATION share/${PROJECT_NAME})
 
 ament_package()
