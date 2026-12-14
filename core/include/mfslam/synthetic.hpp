@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "mfslam/pose4d.hpp"
 #include "mfslam/scan.hpp"
 #include "mfslam/se2.hpp"
 
@@ -56,6 +57,44 @@ struct LidarConfig {
 /// steps of at most `step` metres (heading along the segment) and turns in
 /// place at each waypoint in steps of at most `turn_step` radians.
 std::vector<SE2> interpolatePath(const std::vector<Point2>& waypoints, double step = 0.1, double turn_step = 0.1);
+
+/// Timed 3D motion for multi-floor scenarios: drive on a floor, ride an
+/// elevator, climb stairs, wait. Sampled at a fixed rate.
+struct TimedPose {
+  double t = 0.0;
+  Pose4D pose;
+};
+
+class ScenarioBuilder {
+ public:
+  ScenarioBuilder(const Pose4D& start, double rate_hz = 20.0);
+  /// Turns in place towards `target`, then drives there at `speed` (m/s).
+  ScenarioBuilder& drive(const Point2& target, double speed = 0.5, double turn_rate = 1.0);
+  /// Stays in place for `seconds`.
+  ScenarioBuilder& wait(double seconds);
+  /// Elevator: z changes by dz at `speed` with smooth acceleration, x, y, yaw fixed.
+  ScenarioBuilder& elevator(double dz, double speed = 1.0);
+  /// Stairs: drives to `target` while z changes linearly by dz.
+  ScenarioBuilder& stairs(const Point2& target, double dz, double speed = 0.3);
+
+  const std::vector<TimedPose>& samples() const { return samples_; }
+  const Pose4D& current() const { return samples_.back().pose; }
+
+ private:
+  void push(const Pose4D& p);
+  double dt_;
+  std::vector<TimedPose> samples_;
+};
+
+struct BarometerConfig {
+  double noise_std = 0.15;        ///< white noise on altitude (m)
+  double drift_rate = 2.0 / 3600; ///< deterministic drift (m/s), weather-like
+  double random_walk = 0.002;     ///< drift random walk (m / sqrt(s))
+  std::uint32_t seed = 1;
+};
+
+/// Barometric altitude for every sample: true z + drift + noise.
+std::vector<double> simulateBarometer(const std::vector<TimedPose>& samples, const BarometerConfig& cfg);
 
 /// Simulates a scan taken from sensor_pose (sensor frame -> map frame).
 /// Beams with no hit get range +inf.

@@ -109,6 +109,79 @@ std::vector<SE2> interpolatePath(const std::vector<Point2>& wp, double step, dou
   return out;
 }
 
+ScenarioBuilder::ScenarioBuilder(const Pose4D& start, double rate_hz) : dt_(1.0 / rate_hz) {
+  samples_.push_back({0.0, start});
+}
+
+void ScenarioBuilder::push(const Pose4D& p) { samples_.push_back({samples_.back().t + dt_, p}); }
+
+ScenarioBuilder& ScenarioBuilder::drive(const Point2& target, double speed, double turn_rate) {
+  const Pose4D start = current();
+  const Eigen::Vector2d d = target - start.translation().head<2>();
+  if (d.norm() < 1e-9) return *this;
+  const double heading = std::atan2(d.y(), d.x());
+  const double dyaw = wrapAngle(heading - start.yaw());
+  const int nt = static_cast<int>(std::ceil(std::abs(dyaw) / (turn_rate * dt_)));
+  for (int i = 1; i <= nt; ++i) push(Pose4D(start.translation(), start.yaw() + dyaw * i / nt));
+  const int n = static_cast<int>(std::ceil(d.norm() / (speed * dt_)));
+  for (int i = 1; i <= n; ++i) {
+    const Eigen::Vector2d xy = start.translation().head<2>() + d * (static_cast<double>(i) / n);
+    push(Pose4D(xy.x(), xy.y(), start.z(), heading));
+  }
+  return *this;
+}
+
+ScenarioBuilder& ScenarioBuilder::wait(double seconds) {
+  const Pose4D p = current();
+  const int n = static_cast<int>(std::round(seconds / dt_));
+  for (int i = 0; i < n; ++i) push(p);
+  return *this;
+}
+
+ScenarioBuilder& ScenarioBuilder::elevator(double dz, double speed) {
+  const Pose4D p = current();
+  // Smooth profile: z(s) = dz * (1 - cos(pi s)) / 2, peak speed = speed.
+  const double duration = std::abs(dz) * 3.14159265358979323846 / (2.0 * speed);
+  const int n = std::max(1, static_cast<int>(std::ceil(duration / dt_)));
+  for (int i = 1; i <= n; ++i) {
+    const double s = static_cast<double>(i) / n;
+    push(Pose4D(p.x(), p.y(), p.z() + dz * (1.0 - std::cos(3.14159265358979323846 * s)) / 2.0, p.yaw()));
+  }
+  return *this;
+}
+
+ScenarioBuilder& ScenarioBuilder::stairs(const Point2& target, double dz, double speed) {
+  const Pose4D start = current();
+  const Eigen::Vector2d d = target - start.translation().head<2>();
+  const double heading = d.norm() > 1e-9 ? std::atan2(d.y(), d.x()) : start.yaw();
+  const double dyaw = wrapAngle(heading - start.yaw());
+  const int nt = static_cast<int>(std::ceil(std::abs(dyaw) / dt_));  // 1 rad/s
+  for (int i = 1; i <= nt; ++i) push(Pose4D(start.translation(), start.yaw() + dyaw * i / nt));
+  // Speed along the slope.
+  const double length = std::hypot(d.norm(), dz);
+  const int n = std::max(1, static_cast<int>(std::ceil(length / (speed * dt_))));
+  for (int i = 1; i <= n; ++i) {
+    const double s = static_cast<double>(i) / n;
+    const Eigen::Vector2d xy = start.translation().head<2>() + d * s;
+    push(Pose4D(xy.x(), xy.y(), start.z() + dz * s, heading));
+  }
+  return *this;
+}
+
+std::vector<double> simulateBarometer(const std::vector<TimedPose>& samples, const BarometerConfig& cfg) {
+  std::mt19937 rng(cfg.seed);
+  std::normal_distribution<double> n(0.0, 1.0);
+  std::vector<double> out;
+  out.reserve(samples.size());
+  double walk = 0.0, last_t = samples.empty() ? 0.0 : samples.front().t;
+  for (const auto& s : samples) {
+    walk += cfg.random_walk * std::sqrt(std::max(0.0, s.t - last_t)) * n(rng);
+    last_t = s.t;
+    out.push_back(s.pose.z() + cfg.drift_rate * s.t + walk + cfg.noise_std * n(rng));
+  }
+  return out;
+}
+
 LaserScan simulateScan(const SegmentMap& map, const SE2& pose, const LidarConfig& cfg) {
   LaserScan scan;
   scan.angle_min = cfg.angle_min;
