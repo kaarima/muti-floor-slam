@@ -3,11 +3,11 @@
 Work top to bottom. Each item should end with code that builds and tests that pass.
 
 ## M1 – Core foundations (`core/`)
-- [ ] SE(2) types and utilities (compose, inverse, log/exp, angle wrapping)
-- [ ] LaserScan → point cloud conversion, voxel downsampling
-- [ ] k-d tree (2D) for nearest neighbours
-- [ ] Point-to-point ICP, then point-to-line ICP, with convergence criteria
-- [ ] Synthetic scan generator (simple 2D maps) for tests
+- [x] SE(2) types and utilities (compose, inverse, log/exp, angle wrapping)
+- [x] LaserScan → point cloud conversion, voxel downsampling
+- [x] k-d tree (2D) for nearest neighbours
+- [x] Point-to-point ICP, then point-to-line ICP, with convergence criteria
+- [x] Synthetic scan generator (simple 2D maps) for tests
 
 ## M2 – 2D pose graph
 - [ ] Pose-graph data structures (nodes, odometry and loop edges, information matrices)
