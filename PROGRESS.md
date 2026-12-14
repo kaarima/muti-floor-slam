@@ -2,6 +2,15 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-14 (night)
+- Done: M3 – 4-DoF pose graph.
+  - Solver refactored into a template (`detail/graph_optimizer.hpp`) over the pose dimension; 2D results unchanged (same chi2 and iteration counts on all six benchmarks).
+  - `Pose4D` (x, y, z, yaw), `PoseGraph4D` with per-node floor labels, analytic Jacobians, text I/O (`VERTEX_XYZYAW` / `EDGE_XYZYAW`), `floorSubgraph()` for per-floor 2D maps, new `EdgeType::InterFloor` (robust kernel applies to it like to loops).
+  - `makeMultiFloorGraph()`: floors with identical layout joined by an elevator; loops only within a floor.
+- Results: 3 floors, ~640 nodes: RMSE 1.3-1.7 m -> 0.12-0.26 m, z 0.2-0.6 m -> 3 cm, 5 iterations. The planar part stays loose because floors are only linked by the elevator chain (chi2 = dof, so this is real uncertainty).
+- Decisions: 4-DoF instead of 6-DoF (roll/pitch observable from gravity, as in VINS-Mono). Error ordered (x, y, z, yaw) like the parameters.
+- Next: floor-change detection from a z / barometer-like signal (elevator and stairs), then inter-floor constraints.
+
 ## 2026-12-14 (evening)
 - Done: rest of M2. M2 complete.
   - Scan Context loop detection (`LoopDetector`) with ICP verification, tight inlier test, ambiguity rejection (weak-direction and 180 deg restarts) and optional pose-prior search window.

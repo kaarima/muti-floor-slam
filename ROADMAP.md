@@ -18,7 +18,7 @@ Work top to bottom. Each item should end with code that builds and tests that pa
 - [x] Tests on synthetic trajectories (and g2o datasets, e.g. Intel / MIT)
 
 ## M3 – Multi-floor
-- [ ] 4-DoF (x, y, z, yaw) pose graph
+- [x] 4-DoF (x, y, z, yaw) pose graph
 - [ ] Floor-change detection (IMU/barometer-like z signal, stairs/elevator events)
 - [ ] Per-floor submaps and inter-floor constraints
 - [ ] Online floor fusion
