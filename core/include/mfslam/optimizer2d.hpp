@@ -45,7 +45,7 @@ struct OptimizerParams {
 
   RobustKernel kernel = RobustKernel::None;
   double kernel_width = 1.0;
-  /// Apply the kernel to loop edges only (odometry is trusted).
+  /// Apply the kernel to loop and inter-floor edges only (odometry is trusted).
   bool kernel_on_loops_only = true;
 
   double lm_initial_lambda = 1e-5;

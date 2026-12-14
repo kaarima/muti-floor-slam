@@ -20,7 +20,11 @@
 
 namespace mfslam {
 
-enum class EdgeType { Odometry, Loop };
+enum class EdgeType {
+  Odometry,   ///< consecutive poses (wheel / scan-matching odometry)
+  Loop,       ///< revisit of a place on the same floor
+  InterFloor  ///< constraint between floors (stairs / elevator transitions, floor identification)
+};
 
 struct PoseNode {
   int id = 0;

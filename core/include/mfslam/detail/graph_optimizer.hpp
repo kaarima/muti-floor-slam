@@ -31,7 +31,7 @@ using SpMat = Eigen::SparseMatrix<double>;
 
 template <typename Edge>
 RobustKernel kernelFor(const Edge& e, const OptimizerParams& p) {
-  if (p.kernel_on_loops_only && e.type != EdgeType::Loop) return RobustKernel::None;
+  if (p.kernel_on_loops_only && e.type == EdgeType::Odometry) return RobustKernel::None;
   return p.kernel;
 }
 

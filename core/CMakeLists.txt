@@ -20,6 +20,9 @@ add_library(mfslam_core
   src/scan_context.cpp
   src/occupancy_grid.cpp
   src/slam2d.cpp
+  src/pose4d.cpp
+  src/pose_graph4d.cpp
+  src/optimizer4d.cpp
 )
 target_include_directories(mfslam_core PUBLIC include)
 target_link_libraries(mfslam_core PUBLIC Eigen3::Eigen)
