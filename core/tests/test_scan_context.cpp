@@ -23,6 +23,7 @@ void testDescriptorBasics() {
   p.num_rings = 4;
   p.num_sectors = 4;
   p.max_radius = 4.0;
+  p.dilate = false;
   const ScanContext sc({{0.5, 0.1}, {-2.5, 0.1}, {0.1, 3.5}, {20.0, 0.0}}, p);
   CHECK(sc.descriptor().rows() == 4 && sc.descriptor().cols() == 4);
   CHECK(sc.descriptor().sum() == 3.0);  // the far point is ignored
@@ -31,6 +32,12 @@ void testDescriptorBasics() {
   CHECK(sc.descriptor()(3, 0) == 1.0);  // r 3.5, bearing 1.54 rad -> still sector 0 (< pi/2)
   CHECK_NEAR(sc.ringKey()(0), 0.25, 1e-12);
   CHECK_NEAR(sc.compare(sc).distance, 0.0, 1e-12);
+  // Dilation fills the neighbouring rings and sectors (wrapping around).
+  p.dilate = true;
+  const ScanContext dil({{0.5, 0.1}}, p);
+  CHECK(dil.descriptor().sum() == 2 * 3);  // rings 0-1 x sectors 3, 0, 1
+  CHECK(dil.descriptor()(1, 3) == 1.0 && dil.descriptor()(0, 1) == 1.0 && dil.descriptor()(2, 0) == 0.0);
+  CHECK_NEAR(dil.ringKey()(0), 0.25, 1e-12);  // ring key from the raw occupancy
   ScanContext empty;
   CHECK(empty.compare(sc).distance == 1.0);
 }

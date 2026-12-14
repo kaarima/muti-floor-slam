@@ -21,7 +21,20 @@ ScanContext::ScanContext(const PointCloud2& pts, const ScanContextParams& p) {
     const int sector = std::min(p.num_sectors - 1, static_cast<int>(a / kTwoPi * p.num_sectors));
     desc_(ring, sector) = 1.0;
   }
-  ring_key_ = desc_.rowwise().mean();
+  ring_key_ = desc_.rowwise().mean();  // from the raw occupancy
+  if (p.dilate) {
+    const Eigen::MatrixXd raw = desc_;
+    const int R = p.num_rings, S = p.num_sectors;
+    for (int r = 0; r < R; ++r)
+      for (int s = 0; s < S; ++s) {
+        if (raw(r, s) == 0.0) continue;
+        for (int dr = -1; dr <= 1; ++dr) {
+          const int rr = r + dr;
+          if (rr < 0 || rr >= R) continue;
+          for (int ds = -1; ds <= 1; ++ds) desc_(rr, (s + ds + S) % S) = 1.0;
+        }
+      }
+  }
 }
 
 ScanContext::Match ScanContext::compare(const ScanContext& other) const {
@@ -139,6 +152,10 @@ std::optional<LoopClosure> verifyLoop(const PointCloud2& query, const PointCloud
   lc.inlier_rmse = best.inlier_rmse;
   lc.inlier_fraction = best.inlier_fraction;
   return lc;
+}
+
+void LoopDetector::add(int id, const PointCloud2& points, const std::optional<SE2>& pose_estimate) {
+  entries_.push_back({id, ScanContext(points, p_.sc), points, pose_estimate});
 }
 
 void LoopDetector::updatePoseEstimate(int id, const SE2& pose) {
