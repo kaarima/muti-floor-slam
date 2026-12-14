@@ -4,6 +4,7 @@
 For every ground-truth message (nav_msgs/Odometry, e.g. from Gazebo), writes
   estimate.tum      TF map_frame -> base_frame at that time (TUM format)
   ground_truth.tum  the ground-truth pose (TUM format)
+  odometry.tum      TF odom_frame -> base_frame at that time (raw odometry, for comparison)
 and whenever mfslam/floor changes
   floors.csv        "t floor"
 Lines are flushed as they are written, so the files are usable after a kill.
@@ -29,12 +30,14 @@ class Recorder(Node):
         super().__init__('trajectory_recorder')
         self.map_frame = self.declare_parameter('map_frame', 'map').value
         self.base_frame = self.declare_parameter('base_frame', 'base_link').value
+        self.odom_frame = self.declare_parameter('odom_frame', 'odom').value
         out = os.path.expanduser(self.declare_parameter('output_dir', 'mfslam_run').value)
         self.min_period = 1.0 / self.declare_parameter('rate', 10.0).value
         gt_topic = self.declare_parameter('ground_truth_topic', 'ground_truth').value
         os.makedirs(out, exist_ok=True)
         self.est = open(os.path.join(out, 'estimate.tum'), 'w')
         self.gt = open(os.path.join(out, 'ground_truth.tum'), 'w')
+        self.odom = open(os.path.join(out, 'odometry.tum'), 'w')
         self.floors = open(os.path.join(out, 'floors.csv'), 'w')
         self.last_t = None
         self.count = 0
@@ -81,6 +84,12 @@ class Recorder(Node):
             return
         self.est.write(self.line(t, tf.transform.translation, tf.transform.rotation))
         self.gt.write(self.line(t, msg.pose.pose.position, msg.pose.pose.orientation))
+        try:
+            od = self.tf_buffer.lookup_transform(self.odom_frame, self.base_frame, stamp, Duration(seconds=0))
+            self.odom.write(self.line(t, od.transform.translation, od.transform.rotation))
+            self.odom.flush()
+        except TransformException:
+            pass
         self.est.flush()
         self.gt.flush()
         self.count += 1
