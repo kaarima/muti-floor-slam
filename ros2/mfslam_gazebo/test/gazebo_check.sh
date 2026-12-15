@@ -20,7 +20,8 @@ echo "---- mfslam maps (last map the recorder saved per floor) ----"
 for k in 0 1; do
   if [ -s "$out/maps/floor_$k.yaml" ]; then
     python3 "$here/../../../eval/map_quality.py" "$out/maps/floor_$k.yaml" --building-floor "$k" \
-      --estimate "$out/estimate.tum" --ground-truth "$out/ground_truth.tum" --json "$out/map_floor_$k.json" \
+      --estimate "$out/estimate.tum" --ground-truth "$out/ground_truth.tum" --min-f1 0.85 \
+      --json "$out/map_floor_$k.json" \
       || status=1
   else
     echo "FAIL: no map saved for floor $k"; status=1
