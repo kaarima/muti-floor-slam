@@ -18,6 +18,10 @@ jobs:
           python3 -m pytest eval -q
       - name: Simulated building tour, trajectory and map quality (no ROS)
         run: scripts/sim_check.sh build sim_run
+      - name: Floor identification on identical floors (kidnapped robot)
+        run: |
+          ./build/mfslam_floor_id_sim floor_id 1 --identical
+          python3 -c "import json, sys; m = json.load(open('floor_id/floor_id.json'))['methods']['combined']; sys.exit(m['confidently_wrong'] > 0)"
       - name: Gazebo world matches the core layout
         run: |
           ./build/mfslam_export_layout office_floor | diff - sim/layouts/office_floor.txt

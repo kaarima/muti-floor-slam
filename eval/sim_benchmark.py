@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mfslam against baselines on the core simulator's building tour (no ROS).
 
-  eval/sim_benchmark.py [--build build] [--out sim_benchmark] [--seeds 1 2 3 4 5]
+  eval/sim_benchmark.py [--build build] [--out sim_benchmark] [--seeds 1 2 3 4 5] [--identical]
 
 Every system sees the same scans and wheel odometry for a seed (the tour of
 the 3-floor building: floors 0 -> 1 -> 2 -> 0 by lift). Systems:
@@ -68,14 +68,14 @@ def map_score(d, map_yaml, walls, name):
         return json.load(f)['quality']['f1']
 
 
-def run_system(system, seed, base, build, scans_dir):
+def run_system(system, seed, base, build, scans_dir, world=()):
     d = os.path.join(base, f'{system}_seed{seed}')
     os.makedirs(d, exist_ok=True)
     walls = [f'{scans_dir}/walls/floor_{k}.txt' for k in range(3)]
     sim = os.path.join(build, 'mfslam_run_sim')
     if system.startswith('mfslam'):
         extra = {'mfslam': [], 'mfslam_nogrid': ['--no-grid'], 'mfslam_noloops': ['--no-loops']}[system]
-        run([sim, d, str(seed)] + extra)
+        run([sim, d, str(seed)] + extra + list(world))
         res = evaluate(d, floors=True)
         f1 = [map_score(d, f'{d}/maps/floor_{k}.yaml', [walls[k]], f'floor_{k}') for k in range(3)]
     else:
@@ -86,7 +86,7 @@ def run_system(system, seed, base, build, scans_dir):
         if system == 'odometry':
             os.replace(f'{d}/odometry.tum', f'{d}/estimate.tum')
         elif system == 'slam2d':
-            run([sim, d, str(seed), '--slam2d'])
+            run([sim, d, str(seed), '--slam2d'] + list(world))
         elif system == 'kiss_icp':
             os.symlink(os.path.abspath(f'{scans_dir}/scans.txt'), f'{d}/scans.txt')
             run([sys.executable, os.path.join(HERE, 'baselines', 'kiss_icp_sim.py'), d])
@@ -108,30 +108,33 @@ def main():
     ap.add_argument('--out', default='sim_benchmark')
     ap.add_argument('--seeds', type=int, nargs='+', default=[1, 2, 3, 4, 5])
     ap.add_argument('--systems', nargs='+', default=SYSTEMS)
+    ap.add_argument('--identical', action='store_true', help='building with identical floors (no furniture)')
     ap.add_argument('--table-only', action='store_true', help='rewrite comparison.md from OUT/results.json')
     args = ap.parse_args()
     if args.table_only:
         with open(os.path.join(args.out, 'results.json')) as f:
-            write_table({s: {int(k): v for k, v in r.items()} for s, r in json.load(f).items()}, args.out)
+            write_table({s: {int(k): v for k, v in r.items()} for s, r in json.load(f).items()}, args.out,
+                        args.identical)
         return
     systems = list(args.systems)
     if 'kiss_icp' in systems and importlib.util.find_spec('kiss_icp') is None:
         print('kiss-icp not installed, skipping it (pip install kiss-icp)')
         systems.remove('kiss_icp')
 
+    world = ['--identical'] if args.identical else []
     results = {s: {} for s in systems}
     for seed in args.seeds:
         scans_dir = os.path.join(args.out, f'scans_seed{seed}')
-        run([os.path.join(args.build, 'mfslam_run_sim'), scans_dir, str(seed), '--save-scans'])
+        run([os.path.join(args.build, 'mfslam_run_sim'), scans_dir, str(seed), '--save-scans'] + world)
         for s in systems:
-            results[s][seed] = run_system(s, seed, args.out, args.build, scans_dir)
+            results[s][seed] = run_system(s, seed, args.out, args.build, scans_dir, world)
             r = results[s][seed]
             print(f'seed {seed} {s:15s} ATE xy {r["ate_xy"]:.3f} m, max {r["ate_max"]:.3f} m, '
                   f'map F1 {" / ".join(f"{v:.3f}" for v in r["map_f1"])}', flush=True)
 
     with open(os.path.join(args.out, 'results.json'), 'w') as f:
         json.dump(results, f, indent=1)
-    write_table(results, args.out)
+    write_table(results, args.out, args.identical)
 
 
 def median(v):
@@ -140,9 +143,10 @@ def median(v):
     return v[n // 2] if n % 2 else 0.5 * (v[n // 2 - 1] + v[n // 2])
 
 
-def write_table(results, out):
+def write_table(results, out, identical=False):
     n = max(len(r) for r in results.values())
-    lines = [f'## Core simulator, 3-floor building tour, {n} seed{"s" if n > 1 else ""}', '',
+    kind = 'identical floors' if identical else 'floors with different furniture'
+    lines = [f'## Core simulator, 3-floor building tour ({kind}), {n} seed{"s" if n > 1 else ""}', '',
              '| system | ATE xy RMSE (m) | worst seed (m) | yaw RMSE (deg) | RPE (% of 1 m) | floor labels '
              '| map score F1 | worst map |',
              '|---|---|---|---|---|---|---|---|']
