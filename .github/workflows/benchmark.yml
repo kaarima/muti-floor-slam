@@ -42,8 +42,10 @@ jobs:
           colcon build --base-paths ros2 --cmake-args -DCMAKE_BUILD_TYPE=Release
       # StrataSLAM (3D LiDAR, floor-aware) from its repository, as its README
       # says: install_deps.sh ros, then colcon. The first build downloads
-      # small_gicp. Profile: its ground_lidar template (cloud on /points),
-      # with TF output off so the wheel odometry keeps odom -> base_link.
+      # small_gicp. Profile: its ground_lidar template (cloud on /points, the
+      # simulated puck's range), plus the wheel odometry as a prior and the
+      # barometer (the inputs mfslam gets), with TF
+      # output off so the wheel odometry keeps odom -> base_link.
       - name: Build StrataSLAM
         if: matrix.system == 'strataslam'
         shell: bash
@@ -64,7 +66,19 @@ jobs:
           python3 - "$prefix/share/strataslam_ros/profiles/ground_lidar.yaml" "$GITHUB_WORKSPACE/strataslam_profile.yaml" <<'PY'
           import sys, yaml
           p = yaml.safe_load(open(sys.argv[1]))
-          p.setdefault('output', {})['publish_tf'] = False
+          # A section whose keys are all commented out loads as None.
+          for key in ('output', 'sensors'):
+              p[key] = p.get(key) or {}
+          p['output']['publish_tf'] = False
+          lidar = p['sensors'].get('lidar') or {}
+          lidar.update(enabled=True, topic='/points', type='3d', min_range=0.3, max_range=30.0)
+          p['sensors']['lidar'] = lidar
+          # The wheel odometry, as the other systems get it: it predicts each scan
+          # and carries the pose while the lift moves.
+          p['sensors']['external_odometry'] = {'enabled': True, 'topic': '/odom', 'prior': True}
+          # The robot's barometer, as mfslam gets it.
+          p['sensors']['barometer'] = {'enabled': True, 'topic': '/pressure'}
+          p = {k: v for k, v in p.items() if v is not None}
           yaml.safe_dump(p, open(sys.argv[2], 'w'), sort_keys=False)
           print(open(sys.argv[2]).read())
           PY
