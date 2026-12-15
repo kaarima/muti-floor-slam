@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs one headless Gazebo tour with a SLAM system and records it.
 #   run_tour.sh SYSTEM ROUTE OUTPUT_DIR [MAX_SECONDS]
-# SYSTEM: mfslam | slam_toolbox. ROUTE: short | full.
+# SYSTEM: mfslam | slam_toolbox | rtabmap. ROUTE: short | full.
 # Writes OUTPUT_DIR/{estimate.tum, ground_truth.tum, floors.csv, launch.log}.
 # Exit status 0 if the tour finished.
 set -uo pipefail
@@ -13,6 +13,7 @@ export PYTHONUNBUFFERED=1 RCUTILS_LOGGING_BUFFERED_STREAM=0
 case "$system" in
   mfslam) args=(slam:=true) ;;
   slam_toolbox) args=(slam:=false baseline:=slam_toolbox) ;;
+  rtabmap) args=(slam:=false baseline:=rtabmap) ;;
   *) echo "unknown system $system"; exit 2 ;;
 esac
 ros2 launch mfslam_gazebo building.launch.py gui:=false rviz:=false tour:=true tour_route:="$route" \
@@ -43,7 +44,7 @@ kill -KILL $pid 2>/dev/null; pkill -KILL -f "gz sim" 2>/dev/null; pkill -KILL -f
 wait $pid 2>/dev/null
 
 echo "---- [$system] launch log (selected lines) ----"
-grep -E "mfslam\]|slam_toolbox\]|tour|lift|reached|floor|ERROR|error|died|poses recorded" "$log" | tail -45
+grep -E "mfslam\]|slam_toolbox\]|rtabmap\]|tour|lift|reached|floor|ERROR|error|died|poses recorded" "$log" | tail -45
 if [ -s "$out/ground_truth.tum" ]; then
   echo "---- ground truth summary ----"
   python3 - "$out/ground_truth.tum" <<'PY'

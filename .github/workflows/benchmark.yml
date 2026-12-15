@@ -1,5 +1,5 @@
 name: Benchmark
-# mfslam vs baselines on the Gazebo multi-floor building. Slow (two full
+# mfslam vs baselines on the Gazebo multi-floor building. Slow (three full
 # tours), so it runs on demand and weekly, not on every push.
 on:
   workflow_dispatch:
@@ -22,7 +22,7 @@ jobs:
           apt-get update
           rosdep update --rosdistro jazzy
           rosdep install --from-paths ros2 --ignore-src -y --rosdistro jazzy --skip-keys rviz2
-          apt-get install -y ros-jazzy-slam-toolbox python3-numpy
+          apt-get install -y ros-jazzy-slam-toolbox ros-jazzy-rtabmap-ros python3-numpy
       - name: Build
         shell: bash
         run: |

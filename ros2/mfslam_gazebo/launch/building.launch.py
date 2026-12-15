@@ -2,7 +2,7 @@
 
 ros2 launch mfslam_gazebo building.launch.py [slam:=true] [tour:=true] [tour_route:=full|short]
                                             [record:=DIR] [rviz:=true] [gui:=true]
-                                            [baseline:=slam_toolbox slam:=false]
+                                            [baseline:=slam_toolbox|rtabmap slam:=false]
 
 Starts Gazebo with worlds/office_building.sdf, spawns the robot on floor 0,
 bridges /scan /imu /pressure /odom /tf /cmd_vel /lift/cmd_vel
@@ -43,7 +43,8 @@ def generate_launch_description():
         DeclareLaunchArgument('tour_route', default_value='full', description='full or short'),
         DeclareLaunchArgument('record', default_value='', description='directory to record estimate + ground truth'),
         DeclareLaunchArgument('baseline', default_value='none',
-                              description="'slam_toolbox' to run it instead of mfslam (use with slam:=false)"),
+                              description="'slam_toolbox' or 'rtabmap' to run it instead of mfslam "
+                                          "(use with slam:=false)"),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', PathJoinSubstitution([pkg, 'models'])),
 
         IncludeLaunchDescription(
@@ -75,6 +76,24 @@ def generate_launch_description():
             launch_arguments={'use_sim_time': 'true',
                               'slam_params_file': PathJoinSubstitution([pkg, 'config', 'slam_toolbox.yaml'])}.items(),
             condition=IfCondition(PythonExpression(["'", baseline, "' == 'slam_toolbox'"]))),
+
+        # RTAB-Map in its 2D LiDAR mode: scans + TF odometry, ICP registration,
+        # 3-DoF poses, occupancy grid from the laser. Matched to mfslam where
+        # the parameters overlap (keyframe spacing, range, grid resolution).
+        Node(package='rtabmap_slam', executable='rtabmap', output='screen', arguments=['-d'],
+             parameters=[{'use_sim_time': True, 'frame_id': 'base_link', 'odom_frame_id': 'odom',
+                          'map_frame_id': 'map', 'subscribe_depth': False, 'subscribe_rgb': False,
+                          'subscribe_scan': True, 'approx_sync': True, 'sync_queue_size': 20,
+                          'publish_tf': True, 'wait_for_transform': 0.3,
+                          'Reg/Strategy': '1', 'Reg/Force3DoF': 'true', 'RGBD/NeighborLinkRefining': 'true',
+                          'RGBD/ProximityBySpace': 'true', 'RGBD/AngularUpdate': '0.2',
+                          'RGBD/LinearUpdate': '0.3', 'RGBD/OptimizeFromGraphEnd': 'false',
+                          'Mem/NotLinkedNodesKept': 'false', 'Mem/STMSize': '30',
+                          'Grid/Sensor': '0', 'Grid/RangeMax': '12', 'Grid/CellSize': '0.05',
+                          'Icp/VoxelSize': '0.05', 'Icp/MaxCorrespondenceDistance': '0.1',
+                          'Icp/PointToPlane': 'false', 'Rtabmap/DetectionRate': '2'}],
+             remappings=[('scan', '/scan'), ('grid_map', '/map')],
+             condition=IfCondition(PythonExpression(["'", baseline, "' == 'rtabmap'"]))),
 
         Node(package='mfslam_gazebo', executable='tour.py', output='screen',
              parameters=[{'use_sim_time': True, 'route': route}], condition=IfCondition(tour)),

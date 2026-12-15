@@ -7,7 +7,7 @@ evaldir="$here/../../../eval"
 route=${1:-full}
 out=${2:-benchmark}
 mkdir -p "$out"
-for system in mfslam slam_toolbox; do
+for system in mfslam slam_toolbox rtabmap; do
   if "$here/run_tour.sh" "$system" "$route" "$out/$system" 2400; then
     floors=()
     [ "$system" = mfslam ] && floors=(--floors "$out/$system/floors.csv" --num-floors 3)
