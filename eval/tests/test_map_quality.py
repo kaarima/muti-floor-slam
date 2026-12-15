@@ -136,3 +136,38 @@ def test_read_segments(tmp_path):
     p.write_text('# x0 y0 x1 y1\n0 0 1 0\n\n1 0 1 1  # east\n')
     assert read_segments(str(p)).tolist() == [[0, 0, 1, 0], [1, 0, 1, 1]]
 
+
+def test_command_line(tmp_path):
+    import json
+    import subprocess
+
+    from mfslam_eval.trajectory import Trajectory, save_tum
+
+    # Map drawn in a frame shifted 1 m in x; the trajectories carry that shift.
+    m = rasterize(WALLS, size=(13.0, 8.0), transform=(0.0, 1.0, 0.0))
+    save_map(str(tmp_path / 'floor_0.yaml'), m)
+    np.savetxt(tmp_path / 'walls.txt', WALLS)
+    t = np.arange(50) * 0.1
+    gt = Trajectory(t, np.stack([np.linspace(1, 9, 50), np.full(50, 3.0), np.zeros(50)], axis=1), np.zeros(50))
+    est = Trajectory(t, gt.xyz + [1.0, 0.0, 0.0], np.zeros(50))
+    save_tum(tmp_path / 'gt.tum', gt)
+    save_tum(tmp_path / 'est.tum', est)
+    script = os.path.join(os.path.dirname(__file__), '..', 'map_quality.py')
+    base = [sys.executable, script, str(tmp_path / 'floor_0.yaml'), '--walls', str(tmp_path / 'walls.txt')]
+    ok = subprocess.run(base + ['--estimate', str(tmp_path / 'est.tum'), '--ground-truth', str(tmp_path / 'gt.tum'),
+                                '--min-f1', '0.95', '--json', str(tmp_path / 'q.json')], capture_output=True, text=True)
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    assert json.loads((tmp_path / 'q.json').read_text())['quality']['f1'] > 0.95
+    bad = subprocess.run(base + ['--min-f1', '0.95'], capture_output=True, text=True)  # no alignment
+    assert bad.returncode == 1 and 'FAIL' in bad.stdout
+
+
+def test_building_walls():
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+    from map_quality import building_walls
+    layout = read_segments(os.path.join(os.path.dirname(__file__), '..', '..', 'sim', 'layouts', 'office_floor.txt'))
+    w0, thickness = building_walls('0')
+    w_all, _ = building_walls('all')
+    assert thickness == pytest.approx(0.1)
+    assert len(w0) == len(layout) + 4 * 2      # two pieces of furniture on floor 0
+    assert len(w_all) == len(layout) + 4 * 6
