@@ -8,15 +8,20 @@ For every ground-truth message (nav_msgs/Odometry, e.g. from Gazebo), writes
 and whenever mfslam/floor changes
   floors.csv        "t floor"
 Lines are flushed as they are written, so the files are usable after a kill.
+Every map received on map_topics (nav_msgs/OccupancyGrid) is saved as
+  maps/<name>.pgm + .yaml   map_server format; <name> is the topic without
+                            "/map" ("floor_1/map" -> floor_1, "map" -> map)
+replacing the previous one, so the last map before a kill is on disk.
 
 ros2 run mfslam_ros trajectory_recorder.py --ros-args -p output_dir:=/tmp/run
 """
 
 import collections
+import math
 import os
 
 import rclpy
-from nav_msgs.msg import Odometry
+from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -53,6 +58,14 @@ class Recorder(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(Int32, 'mfslam/floor', self.on_floor, latched)
+        # mfslam: one map per floor; slam_toolbox and other 2D systems: map.
+        topics = self.declare_parameter(
+            'map_topics', ['map', 'floor_0/map', 'floor_1/map', 'floor_2/map', 'floor_m1/map']).value
+        self.map_dir = os.path.join(out, 'maps')
+        for topic in topics:
+            name = topic.strip('/')
+            name = name[:-len('/map')] if name.endswith('/map') else name.replace('/', '_')
+            self.create_subscription(OccupancyGrid, topic, lambda msg, n=name: self.on_map(n, msg), latched)
         self.create_timer(0.05, self.process)
         self.create_timer(10.0, lambda: self.get_logger().info(
             f'{self.count} poses recorded, {self.failed} TF lookups failed'))
@@ -94,11 +107,42 @@ class Recorder(Node):
         self.gt.flush()
         self.count += 1
 
+    def on_map(self, name, msg):
+        info = msg.info
+        o = info.origin
+        yaw = math.atan2(2 * (o.orientation.w * o.orientation.z + o.orientation.x * o.orientation.y),
+                         1 - 2 * (o.orientation.y ** 2 + o.orientation.z ** 2))
+        os.makedirs(self.map_dir, exist_ok=True)
+        base = os.path.join(self.map_dir, name)
+        # Write to temporary files, then rename: a kill never leaves half a map.
+        with open(base + '.pgm.tmp', 'wb') as f:
+            f.write(grid_to_pgm(info.width, info.height, msg.data))
+        with open(base + '.yaml.tmp', 'w') as f:
+            f.write(f'image: {name}.pgm\nmode: trinary\nresolution: {info.resolution}\n'
+                    f'origin: [{o.position.x}, {o.position.y}, {yaw}]\nnegate: 0\n'
+                    f'occupied_thresh: 0.65\nfree_thresh: 0.25\n')
+        os.replace(base + '.pgm.tmp', base + '.pgm')
+        os.replace(base + '.yaml.tmp', base + '.yaml')
+
     def on_floor(self, msg):
         t = self.get_clock().now().nanoseconds * 1e-9
         self.floors.write(f'{t:.3f} {msg.data}\n')
         self.floors.flush()
         self.get_logger().info(f'floor {msg.data} at t = {t:.1f} s')
+
+
+def grid_to_pgm(width, height, data):
+    """OccupancyGrid data (row-major from the origin, -1 unknown, 0..100) as a
+    binary PGM like map_saver's trinary mode: 0 occupied (> 65), 254 free
+    (< 25), 205 unknown or in between. The image's first row is the top (max y)."""
+    px = bytearray(205 for _ in range(width * height))
+    for i, v in enumerate(data):
+        if v > 65:
+            px[i] = 0
+        elif 0 <= v < 25:
+            px[i] = 254
+    rows = [bytes(px[r * width:(r + 1) * width]) for r in range(height - 1, -1, -1)]
+    return f'P5\n{width} {height}\n255\n'.encode() + b''.join(rows)
 
 
 def main():
