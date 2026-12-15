@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""mfslam against baselines on the core simulator's building tour (no ROS).
+
+  eval/sim_benchmark.py [--build build] [--out sim_benchmark] [--seeds 1 2 3 4 5]
+
+Every system sees the same scans and wheel odometry for a seed (the tour of
+the 3-floor building: floors 0 -> 1 -> 2 -> 0 by lift). Systems:
+
+  odometry        wheel odometry alone
+  kiss_icp        KISS-ICP LiDAR odometry (pip install kiss-icp; skipped if missing)
+  slam2d          this repo's single-floor 2D SLAM (ICP + pose graph + loop
+                  closure), not aware of floors: one map for the whole building
+  mfslam_noloops  mfslam without loop closure
+  mfslam_nogrid   mfslam without the building grid heading prior
+  mfslam          full system
+
+Trajectory: planar ATE after alignment (x, y, yaw; floor-unaware systems have
+no z). Maps: every system's map is drawn by mfslam_build_map from its own
+trajectory (mfslam: its per-floor maps); a floor-unaware system's single map
+is scored against the walls of all floors, mfslam's per-floor maps against
+their own floor. Writes OUT/results.json and OUT/comparison.md.
+"""
+
+import argparse
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SYSTEMS = ['odometry', 'kiss_icp', 'slam2d', 'mfslam_noloops', 'mfslam_nogrid', 'mfslam']
+LABEL = {
+    'odometry': 'Wheel odometry',
+    'kiss_icp': 'KISS-ICP (LiDAR odometry)',
+    'slam2d': '2D SLAM, floor-unaware (ours, single map)',
+    'mfslam_noloops': 'mfslam without loop closure',
+    'mfslam_nogrid': 'mfslam without grid prior',
+    'mfslam': 'mfslam (full)',
+}
+
+
+def run(cmd, **kw):
+    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if r.returncode not in (0, 1):  # 1: a threshold failed, results still written
+        sys.stderr.write(r.stdout + r.stderr)
+        raise RuntimeError(f'failed: {" ".join(cmd)}')
+    return r
+
+
+def evaluate(d, floors=False):
+    cmd = [sys.executable, os.path.join(HERE, 'evaluate.py'), f'{d}/estimate.tum', f'{d}/ground_truth.tum',
+           '--planar', '--json', f'{d}/planar.json']
+    if floors:
+        cmd += ['--floors', f'{d}/floors.csv', '--num-floors', '3']
+    run(cmd)
+    with open(f'{d}/planar.json') as f:
+        return json.load(f)
+
+
+def map_score(d, map_yaml, walls, name):
+    cmd = [sys.executable, os.path.join(HERE, 'map_quality.py'), map_yaml, '--estimate', f'{d}/estimate.tum',
+           '--ground-truth', f'{d}/ground_truth.tum', '--json', f'{d}/map_{name}.json']
+    for w in walls:
+        cmd += ['--walls', w]
+    run(cmd)
+    with open(f'{d}/map_{name}.json') as f:
+        return json.load(f)['quality']['f1']
+
+
+def run_system(system, seed, base, build, scans_dir):
+    d = os.path.join(base, f'{system}_seed{seed}')
+    os.makedirs(d, exist_ok=True)
+    walls = [f'{scans_dir}/walls/floor_{k}.txt' for k in range(3)]
+    sim = os.path.join(build, 'mfslam_run_sim')
+    if system.startswith('mfslam'):
+        extra = {'mfslam': [], 'mfslam_nogrid': ['--no-grid'], 'mfslam_noloops': ['--no-loops']}[system]
+        run([sim, d, str(seed)] + extra)
+        res = evaluate(d, floors=True)
+        f1 = [map_score(d, f'{d}/maps/floor_{k}.yaml', [walls[k]], f'floor_{k}') for k in range(3)]
+    else:
+        for name in ('ground_truth.tum', 'odometry.tum'):
+            src = os.path.join(scans_dir, name)
+            with open(src) as a, open(os.path.join(d, name), 'w') as b:
+                b.write(a.read())
+        if system == 'odometry':
+            os.replace(f'{d}/odometry.tum', f'{d}/estimate.tum')
+        elif system == 'slam2d':
+            run([sim, d, str(seed), '--slam2d'])
+        elif system == 'kiss_icp':
+            os.symlink(os.path.abspath(f'{scans_dir}/scans.txt'), f'{d}/scans.txt')
+            run([sys.executable, os.path.join(HERE, 'baselines', 'kiss_icp_sim.py'), d])
+        res = evaluate(d)
+        run([os.path.join(build, 'mfslam_build_map'), f'{scans_dir}/scans.txt', f'{d}/estimate.tum',
+             f'{d}/trajectory_map.yaml'])
+        f1 = [map_score(d, f'{d}/trajectory_map.yaml', walls, 'all')]
+    out = {'ate_xy': res['ate']['rmse_xy'], 'ate_max': res['ate']['max'], 'yaw_rmse': res['ate']['yaw_rmse'],
+           'rpe_percent': res['rpe']['trans_percent'], 'map_f1': f1}
+    if res.get('floors'):
+        out['floor_accuracy'] = res['floors']['accuracy']
+        out['floor_sequence'] = res['floors']['sequence']
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument('--build', default='build')
+    ap.add_argument('--out', default='sim_benchmark')
+    ap.add_argument('--seeds', type=int, nargs='+', default=[1, 2, 3, 4, 5])
+    ap.add_argument('--systems', nargs='+', default=SYSTEMS)
+    ap.add_argument('--table-only', action='store_true', help='rewrite comparison.md from OUT/results.json')
+    args = ap.parse_args()
+    if args.table_only:
+        with open(os.path.join(args.out, 'results.json')) as f:
+            write_table({s: {int(k): v for k, v in r.items()} for s, r in json.load(f).items()}, args.out)
+        return
+    systems = list(args.systems)
+    if 'kiss_icp' in systems and importlib.util.find_spec('kiss_icp') is None:
+        print('kiss-icp not installed, skipping it (pip install kiss-icp)')
+        systems.remove('kiss_icp')
+
+    results = {s: {} for s in systems}
+    for seed in args.seeds:
+        scans_dir = os.path.join(args.out, f'scans_seed{seed}')
+        run([os.path.join(args.build, 'mfslam_run_sim'), scans_dir, str(seed), '--save-scans'])
+        for s in systems:
+            results[s][seed] = run_system(s, seed, args.out, args.build, scans_dir)
+            r = results[s][seed]
+            print(f'seed {seed} {s:15s} ATE xy {r["ate_xy"]:.3f} m, max {r["ate_max"]:.3f} m, '
+                  f'map F1 {" / ".join(f"{v:.3f}" for v in r["map_f1"])}', flush=True)
+
+    with open(os.path.join(args.out, 'results.json'), 'w') as f:
+        json.dump(results, f, indent=1)
+    write_table(results, args.out)
+
+
+def median(v):
+    v = sorted(v)
+    n = len(v)
+    return v[n // 2] if n % 2 else 0.5 * (v[n // 2 - 1] + v[n // 2])
+
+
+def write_table(results, out):
+    n = max(len(r) for r in results.values())
+    lines = [f'## Core simulator, 3-floor building tour, {n} seed{"s" if n > 1 else ""}', '',
+             '| system | ATE xy RMSE (m) | worst seed (m) | yaw RMSE (deg) | RPE (% of 1 m) | floor labels '
+             '| map score F1 | worst map |',
+             '|---|---|---|---|---|---|---|---|']
+    for s in SYSTEMS:
+        if s not in results:
+            continue
+        rs = list(results[s].values())
+        ate = [r['ate_xy'] for r in rs]
+        f1 = [v for r in rs for v in r['map_f1']]
+        fl = [r['floor_accuracy'] for r in rs if 'floor_accuracy' in r]
+        lines.append(f'| {LABEL[s]} | {median(ate):.3f} | {max(ate):.3f} | '
+                     f'{median([r["yaw_rmse"] for r in rs]) * 57.29578:.2f} | '
+                     f'{median([r["rpe_percent"] for r in rs]):.2f} | '
+                     f'{(f"{100 * min(fl):.1f} %") if fl else "n/a"} | {median(f1):.3f} | {min(f1):.3f} |')
+    lines += ['', 'Medians over seeds (floor labels: worst seed). Planar ATE after a 4-DoF alignment of the whole '
+              'trajectory. Map score: F1 of precision and recall against the true walls, 0.1 m tolerance '
+              '(eval/map_quality.py); mfslam: one map per floor against that floor (median and worst over floors '
+              'and seeds); floor-unaware systems: one map, built from their trajectory, against the walls of all '
+              'floors.']
+    text = '\n'.join(lines)
+    with open(os.path.join(out, 'comparison.md'), 'w') as f:
+        f.write(text + '\n')
+    print(text)
+
+
+if __name__ == '__main__':
+    main()

@@ -2,9 +2,15 @@
 // writes everything the evaluation scripts need, so the whole pipeline
 // (SLAM -> eval/evaluate.py -> eval/map_quality.py) runs without ROS:
 //
-//   mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid]
+//   mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid] [--no-loops] [--slam2d] [--save-scans]
 //
-// --no-grid turns off the building grid heading prior (for comparison).
+// Variants for comparison:
+//   --no-grid     mfslam without the building grid heading prior
+//   --no-loops    mfslam without loop closure
+//   --slam2d      the single-floor Slam2D pipeline on the whole tour: a 2D
+//                 SLAM that does not know about floors (one map, maps/map.yaml)
+//   --save-scans  also writes OUTPUT_DIR/scans.txt ("t angle_min angle_increment
+//                 ranges...", one scan per line) for external systems
 //
 //   OUTPUT_DIR/estimate.tum      online estimate after every scan (map frame)
 //   OUTPUT_DIR/ground_truth.tum  true pose at the same times (world frame)
@@ -78,16 +84,22 @@ void writeTum(std::ostream& out, double t, double x, double y, double z, double 
 
 int main(int argc, char** argv) {
   std::vector<std::string> args;
-  bool grid_prior = true;
+  bool grid_prior = true, loops = true, slam2d = false, save_scans = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--no-grid")
       grid_prior = false;
+    else if (a == "--no-loops")
+      loops = false;
+    else if (a == "--slam2d")
+      slam2d = true;
+    else if (a == "--save-scans")
+      save_scans = true;
     else
       args.push_back(a);
   }
   if (args.empty()) {
-    std::cerr << "usage: mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid]\n";
+    std::cerr << "usage: mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid] [--no-loops] [--slam2d] [--save-scans]\n";
     return 2;
   }
   namespace fs = std::filesystem;
@@ -120,11 +132,17 @@ int main(int argc, char** argv) {
 
   MultiFloorSlamParams params;
   params.grid_prior = grid_prior;
+  params.slam.enable_loop_closure = loops;
   MultiFloorSlam slam(params);  // map frame = first pose
+  Slam2DParams p2d;
+  p2d.enable_loop_closure = loops;
+  Slam2D flat(p2d);
   LidarConfig lidar;
   lidar.range_noise_std = 0.02;
   std::ofstream est(out / "estimate.tum"), gt(out / "ground_truth.tum"), od(out / "odometry.tum"),
       floors(out / "floors.csv");
+  std::ofstream scans;
+  if (save_scans) scans.open(out / "scans.txt");
   int floor = slam.currentFloor();
   floors << std::fixed << std::setprecision(3) << truth.front().t << ' ' << floor << '\n';
   for (std::size_t i = 0; i < truth.size(); ++i) {
@@ -132,17 +150,40 @@ int main(int argc, char** argv) {
     slam.processAltitude(t, alt[i]);
     if (i % 2 != 0) continue;  // LiDAR at 10 Hz
     lidar.seed = seed * 100000 + static_cast<std::uint32_t>(i);
-    const Pose4D p = slam.processScan(t, simulateScan(world, truth[i].pose, lidar), odom[i]);
+    const LaserScan scan = simulateScan(world, truth[i].pose, lidar);
+    if (save_scans) {
+      scans << std::fixed << std::setprecision(3) << t << ' ' << std::setprecision(9) << scan.angle_min << ' '
+            << scan.angle_increment << std::setprecision(4);
+      for (double r : scan.ranges) scans << ' ' << (std::isfinite(r) ? r : 0.0);
+      scans << '\n';
+    }
+    Pose4D p;
+    if (slam2d) {
+      const SE2 q = flat.processScan(scan, odom[i]);
+      p = Pose4D(q, 0.0);
+    } else {
+      p = slam.processScan(t, scan, odom[i]);
+    }
     const Pose4D& g = truth[i].pose;
     writeTum(est, t, p.x(), p.y(), p.z(), p.yaw());
     writeTum(gt, t, g.x(), g.y(), g.z(), g.yaw());
     writeTum(od, t, odom[i].x(), odom[i].y(), 0.0, odom[i].theta());
-    if (slam.currentFloor() != floor) {
+    if (!slam2d && slam.currentFloor() != floor) {
       floor = slam.currentFloor();
       floors << t << ' ' << floor << '\n';
     }
   }
 
+  if (slam2d) {
+    const OccupancyGrid grid = flat.buildMap();
+    if (!grid.savePgm((out / "maps" / "map.pgm").string()) || !grid.saveYaml((out / "maps" / "map.yaml").string(), "map.pgm")) {
+      std::cerr << "could not save the map\n";
+      return 1;
+    }
+    std::cout << truth.back().t << " s simulated, Slam2D, " << flat.keyframes().size() << " keyframes, "
+              << flat.numLoopClosures() << " loop closures; written to " << out.string() << "\n";
+    return 0;
+  }
   {
     std::ofstream kf(out / "keyframes.tum");
     for (const auto& k : slam.keyframes()) {
