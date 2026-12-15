@@ -180,31 +180,45 @@ The robot also carries an optional 16-ring 3D LiDAR (`lidar3d:=true`, cloud on
 ## 5. StrataSLAM
 
 StrataSLAM [EasyNavigation 2026] is the closest related system: multi-floor
-SLAM for ROS 2 Jazzy, with stairs, lifts, ramps and identical floors, and an
-offline fusion step that places the floors relative to each other in a
-gravity-aligned 4-DoF frame. We did not run it, for one reason: **it needs a
-3D LiDAR or an RGB-D camera** (its robot profiles take point clouds, e.g.
-`/points`), and the robot here has a 2D LiDAR, as in the project's target
-hardware. Feeding it a single-ring cloud made from the 2D scan would run it
-outside its design, and the result would say nothing about either system.
+SLAM for ROS 2 Jazzy with a 3D LiDAR (or an RGB-D camera), with stairs, lifts
+and identical floors, and an offline step (`strataslam fuse`) that places the
+floors relative to each other. It cannot take a 2D scan, so the Gazebo robot
+got an optional 16-ring 3D LiDAR (`lidar3d:=true`: 900 x 16 points at 10 Hz,
++-15 deg, 30 m, 2 cm noise, cloud on `/points`). The `Benchmark` workflow builds
+StrataSLAM from its repository (commit 5f38b3c) and runs it on the same full
+tour, with its `ground_lidar` profile plus the inputs mfslam gets: the wheel
+odometry as a prior and the barometer. Nothing else was tuned. Its pose comes
+from `/strataslam/odometry` and its floor from `/strataslam/floor_state`.
 
-What a fair comparison would take:
+Full tour, one run (Benchmark workflow run 49602347457, commit 7947a92):
 
-1. A 3D LiDAR (e.g. 16 rings, gpu_lidar) or a depth camera on the Gazebo
-   robot, bridged as `sensor_msgs/PointCloud2`, while mfslam keeps using one
-   ring of it as its 2D scan.
-2. A benchmark job that builds StrataSLAM from source (GTSAM, Eigen, OpenCV,
-   small_gicp, which the build downloads) and runs its `ground_lidar` profile
-   on the same tour; its trajectory and floor labels exported to TUM and
-   `floors.csv`, its maps sliced into 2D occupancy grids for the map score.
-3. Report it as what it is: a richer sensor against a 2D LiDAR, offline floor
-   fusion against online.
+| system | sensors | ATE RMSE (m) | ATE max (m) | yaw RMSE (deg) | RPE (% of 1 m) | floor labels |
+|---|---|---|---|---|---|---|
+| mfslam | 2D LiDAR, wheels, barometer | **0.026** | **0.108** | **0.27** | **1.51** | **99.4 %** (0-1-2-0) |
+| StrataSLAM | 3D LiDAR, wheels, barometer | 0.163 | 0.367 | 0.47 | 3.30 | 69.1 % (0-1-2-**3**) |
 
-The design difference worth stating in the paper: StrataSLAM fuses the floors
-**offline**, after mapping; mfslam keeps one 4-DoF pose graph for the whole
-building and fuses floors **online**, at the moment the robot comes back to a
-floor (relocalisation or appearance), so the maps are consistent while the
-robot is still driving, with a 2D LiDAR and a barometer.
+What happened at the floors: StrataSLAM found the rides up (floors 0, 1, 2
+right). On the ride down it measured the height change well (-5.93 m for the
+true -6 m), but then placed the robot 1.12 m below floor 0, decided it was "a
+new level", and labelled it floor 3 for the rest of the tour. Its log flagged
+the mistake itself: "floors 0 and 3 could be the same level: compatible
+structure (score 0.98), heights 1.12 m apart (a candidate, not applied:
+confirm with `strataslam fuse --same-level 0,3`)". That is its design:
+floors that come back are joined offline, after the run, while mfslam joins
+them online, when the robot gets back to the floor, so the floor label and
+the floor's map are right while it is still driving.
+
+How to read this:
+
+- One run, default settings: StrataSLAM was not tuned for this simulator,
+  and the numbers say how it does out of the box on this tour, not how well
+  it can do.
+- The richer sensor did not help here. Our reading of why (not tested): the simulated building is made of
+  vertical walls on flat floors, the case a 2D LiDAR handles well; the extra
+  rings mostly see the same walls. A real building (stairs, clutter, uneven
+  floors) would favour the 3D LiDAR.
+- No map score: its maps are 3D point clouds, and slicing them into 2D grids
+  to score against the walls is not done yet.
 
 ## Demo
 
@@ -213,6 +227,10 @@ online: the current floor's map growing, the three floor maps, the estimated
 height and each floor change as it is detected
 (`scripts/render_demo.py`).
 
+A rendered 3D version of the same kind of run (Blender: the floors, the lift,
+the robot and its LiDAR, the maps growing, with an overlay) is made by
+`scripts/demo3d/render.sh`; see `scripts/demo3d/README.md`.
+
 ## Limits
 
 - Simulation only, one building layout, a perfect lift, flat floors, a level
@@ -220,7 +238,7 @@ height and each floor change as it is detected
 - The floor-unaware baselines fail mostly for the reason they are not built
   for this case; the comparison shows that floor awareness is needed, not
   that mfslam's scan matching is better.
-- KISS-ICP is a 3D method used on 2D data; StrataSLAM was not run (section 5).
+- KISS-ICP is a 3D method used on 2D data; StrataSLAM ran once with its default settings (section 5).
 
 ## Reproduce
 
@@ -231,7 +249,8 @@ eval/sim_benchmark.py --out sim_benchmark              # section 1 (seeds 1-5)
 eval/sim_benchmark.py --out sim_benchmark_identical --identical --seeds 1 2 3 --systems odometry slam2d mfslam
 eval/floor_id_benchmark.py --out floor_id              # section 3
 mfslam_run_sim run 1 --save-scans && scripts/render_demo.py run demo.mp4
-# section 4: Actions -> Benchmark -> Run workflow (route full)
+# sections 4 and 5: Actions -> Benchmark -> Run workflow (route full; systems, e.g. ["mfslam","strataslam"])
+scripts/demo3d/render.sh demo3d_out                    # the 3D video (Blender; a GPU helps)
 ```
 
 ## References

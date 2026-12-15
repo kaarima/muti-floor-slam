@@ -73,7 +73,7 @@ CI builds the package in the `ros:jazzy` container and runs the demo end to end.
 - 3-floor simulated building, 5 seeds: 1.6 cm trajectory error, every floor map scores 0.96+ against the true walls, right floor 99.4 % of the time
 - kidnapped robot on identical floors: never confidently wrong, right as soon as the lift rides make it knowable
 - my solver hits the same optimum as an independent scipy solver on the standard g2o datasets
-- Gazebo, full 3-floor tour: 2.6 cm error, right floor 99.4 %, one map per floor (0.97); slam_toolbox 5.2 cm with one merged map, RTAB-Map 20 cm
+- Gazebo, full 3-floor tour: 2.6 cm error, right floor 99.4 %, one map per floor (0.97); slam_toolbox 5.2 cm with one merged map, RTAB-Map 20 cm, StrataSLAM (3D LiDAR, default settings) 16 cm and a wrong floor after the last lift ride
 
 results (simulation): [docs/results.md](docs/results.md), demo video: [docs/media/floor_change_demo.mp4](docs/media/floor_change_demo.mp4), 3D video (render it yourself, a GPU helps): [scripts/demo3d](scripts/demo3d/README.md)
 

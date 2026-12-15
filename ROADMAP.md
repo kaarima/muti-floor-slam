@@ -34,7 +34,7 @@ Work top to bottom. Each item should end with code that builds and tests that pa
 - [x] Fix the floor 1 map (heading inherited from the lift ride): building-grid heading prior
 - [x] Baselines in the core simulator: wheel odometry, KISS-ICP, floor-unaware 2D SLAM, mfslam ablations (5 seeds)
 - [x] Baselines in Gazebo: slam_toolbox, RTAB-Map (`Benchmark` workflow, full tour; `docs/results.md` section 4)
-- [ ] StrataSLAM: not run, needs a 3D LiDAR or RGB-D camera; what it would take is in `docs/results.md`
+- [x] StrataSLAM on the Gazebo tour, with a 3D LiDAR on the robot (`lidar3d:=true`; `docs/results.md` section 5)
 - [x] Identical floors: floor identification of a kidnapped robot, ours vs appearance-only
 - [x] Open benchmark: sequences, ground truth and scoring in `open_benchmark/`
 - [x] Demo video of a live floor change (`docs/media/floor_change_demo.mp4`)

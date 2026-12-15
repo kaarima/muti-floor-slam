@@ -2,6 +2,17 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-15 (part 3)
+- Done: Gazebo baselines, StrataSLAM, 3D video setup (ROADMAP M5).
+  - Gazebo full tour (Benchmark run 49578646798): mfslam ATE 0.026 m, yaw 0.27 deg, floors 99.4 %, map 0.970 per floor; slam_toolbox 0.052 m, 2.80 deg, one merged map 0.960; RTAB-Map 0.200 m, merged map 0.563; wheel odometry 5.98 m. In this building slam_toolbox keeps its heading through the lift (shared outer walls, open platform); its cost is the merged map and no floor labels.
+  - Tour fix: the room loop drove into a desk at (8-9, 3-5); leg moved to y = 5.5, and the tour stops with "tour STUCK" after 90 s without progress.
+  - 3D LiDAR on the Gazebo robot (`lidar3d:=true`, 16 rings, `/points`). Benchmark: one job per system, `systems` input; StrataSLAM built from its repository with its `ground_lidar` profile, plus wheel odometry prior and barometer.
+  - StrataSLAM (run 49602347457): ATE 0.163 m, yaw 0.47 deg, floors 69.1 %: right on the way up; after the ride down it put the robot 1.12 m below floor 0 and opened a new level (3), which its log proposes to join with floor 0 offline (`strataslam fuse`). Default settings, one run.
+  - `scripts/demo3d/`: rendered 3D video. `prepare.py` (plan from a simulator run), `scene.py` (Blender 4.0-4.5; EEVEE, or Cycles on the GPU with `--gpu 1`), `finish.py` (overlay, MP4), `render.sh` (one command). Tested here on stills and a 5 s clip (CPU); the full video is to be rendered on a GPU.
+- Found: the profile edit crashed because a YAML section whose keys are all commented out loads as None; Blender's Cycles add-on rejects any `--cycles...` option after `--`, so the GPU option is `--gpu`.
+- Not done: map score for StrataSLAM (its maps are 3D clouds; no 2D slicing yet); more than one run per Gazebo system.
+- Next: render the 3D video on a GPU; paper figures from the benchmark outputs.
+
 ## 2026-12-15 (part 2)
 - Decision: the project is evaluated in simulation only; the real-robot test is dropped (ROADMAP M5).
 - Done: floor 1 map fixed, M5 baselines in simulation, identical floors, open benchmark, demo video, results write-up.
