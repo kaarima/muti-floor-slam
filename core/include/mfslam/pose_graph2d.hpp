@@ -23,7 +23,8 @@ namespace mfslam {
 enum class EdgeType {
   Odometry,   ///< consecutive poses (wheel / scan-matching odometry)
   Loop,       ///< revisit of a place on the same floor
-  InterFloor  ///< constraint between floors (stairs / elevator transitions, floor identification)
+  InterFloor,  ///< constraint between floors (stairs / elevator transitions, floor identification)
+  Heading      ///< yaw only: a keyframe's heading against the building's wall grid
 };
 
 struct PoseNode {

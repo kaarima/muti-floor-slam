@@ -70,6 +70,8 @@ class PoseGraph4D {
 
   /// Replaces the information matrix of edge `index` (must stay SPD).
   void setEdgeInformation(std::size_t index, const Matrix4d& information);
+  /// Replaces the measurement of edge `index`.
+  void setEdgeMeasurement(std::size_t index, const Pose4D& measurement);
 
   Eigen::Vector4d edgeError(const PoseEdge4D& e) const;
   double chi2() const;

@@ -65,6 +65,11 @@ void PoseGraph4D::setEdgeInformation(std::size_t index, const Matrix4d& info) {
   edges_[index].information = info;
 }
 
+void PoseGraph4D::setEdgeMeasurement(std::size_t index, const Pose4D& z) {
+  if (index >= edges_.size()) throw std::out_of_range("edge index");
+  edges_[index].measurement = z;
+}
+
 Eigen::Vector4d PoseGraph4D::edgeError(const PoseEdge4D& e) const {
   return edgeError4D(node(e.from).pose, node(e.to).pose, e.measurement);
 }
@@ -125,7 +130,7 @@ bool PoseGraph4D::load(std::istream& in, std::string* error) {
         if (!(ss >> i >> j >> x >> y >> z >> yaw)) return fail("bad EDGE_XYZYAW");
         for (double& a : v)
           if (!(ss >> a)) return fail("bad EDGE_XYZYAW information");
-        if (!(ss >> type) || type < 0 || type > 2) return fail("bad EDGE_XYZYAW type");
+        if (!(ss >> type) || type < 0 || type > 3) return fail("bad EDGE_XYZYAW type");
         Matrix4d I;
         int k = 0;
         for (int r = 0; r < 4; ++r)

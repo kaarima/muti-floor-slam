@@ -26,6 +26,7 @@ add_library(mfslam_core
   src/floor_tracker.cpp
   src/multi_floor_slam.cpp
   src/floor_identifier.cpp
+  src/manhattan.cpp
 )
 target_include_directories(mfslam_core PUBLIC include)
 target_link_libraries(mfslam_core PUBLIC Eigen3::Eigen)
