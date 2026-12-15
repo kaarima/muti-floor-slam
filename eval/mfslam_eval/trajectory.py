@@ -97,6 +97,15 @@ def align_4dof(est, gt):
     return yaw, t
 
 
+def alignment(est, gt, max_dt=0.05):
+    """The 4-DoF alignment ate() uses: (yaw, t) taking the estimate's frame to
+    the ground truth's. Also maps an estimated map into ground-truth coordinates."""
+    i, j = associate(est.t, gt.t, max_dt)
+    if len(i) < 3:
+        raise ValueError(f'only {len(i)} matching timestamps')
+    return align_4dof(est.subset(i), gt.subset(j))
+
+
 def transform(traj, yaw, t):
     c, s = math.cos(yaw), math.sin(yaw)
     xyz = traj.xyz.copy()
