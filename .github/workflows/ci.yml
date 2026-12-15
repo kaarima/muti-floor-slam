@@ -16,6 +16,8 @@ jobs:
         run: |
           sudo apt-get install -y python3-numpy python3-pytest
           python3 -m pytest eval -q
+      - name: Simulated building tour, trajectory and map quality (no ROS)
+        run: scripts/sim_check.sh build sim_run
       - name: Gazebo world matches the core layout
         run: |
           ./build/mfslam_export_layout office_floor | diff - sim/layouts/office_floor.txt
