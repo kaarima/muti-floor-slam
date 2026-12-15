@@ -16,6 +16,18 @@ for system in mfslam slam_toolbox; do
       "${floors[@]}" --json "$out/$system/planar.json"
     [ "$system" = mfslam ] && python3 "$evaldir/evaluate.py" "$out/$system/estimate.tum" \
       "$out/$system/ground_truth.tum" "${floors[@]}" --json "$out/$system/full.json"
+    # Map quality: mfslam keeps one map per floor; a 2D system keeps one map
+    # for the whole building, judged against every floor's walls.
+    align=(--estimate "$out/$system/estimate.tum" --ground-truth "$out/$system/ground_truth.tum")
+    if [ "$system" = mfslam ]; then
+      for k in 0 1 2; do
+        [ -s "$out/$system/maps/floor_$k.yaml" ] && python3 "$evaldir/map_quality.py" \
+          "$out/$system/maps/floor_$k.yaml" --building-floor "$k" "${align[@]}" --json "$out/$system/map_floor_$k.json"
+      done
+    elif [ -s "$out/$system/maps/map.yaml" ]; then
+      python3 "$evaldir/map_quality.py" "$out/$system/maps/map.yaml" --building-floor all "${align[@]}" \
+        --json "$out/$system/map_all.json"
+    fi
   fi
 done
 python3 "$evaldir/compare.py" "$out"/*/planar.json --title "Gazebo office building, $route tour" | tee "$out/comparison.md"

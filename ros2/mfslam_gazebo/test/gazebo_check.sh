@@ -15,3 +15,15 @@ echo "---- mfslam ----"
 python3 "$here/../../../eval/evaluate.py" "$out/estimate.tum" "$out/ground_truth.tum" \
   --floors "$out/floors.csv" --num-floors 3 --expect-floors 0,1,0 \
   --min-floor-accuracy 0.9 --max-ate 0.2 --json "$out/result.json" --timeline 10
+status=$?
+echo "---- mfslam maps (last map the recorder saved per floor) ----"
+for k in 0 1; do
+  if [ -s "$out/maps/floor_$k.yaml" ]; then
+    python3 "$here/../../../eval/map_quality.py" "$out/maps/floor_$k.yaml" --building-floor "$k" \
+      --estimate "$out/estimate.tum" --ground-truth "$out/ground_truth.tum" --json "$out/map_floor_$k.json" \
+      || status=1
+  else
+    echo "FAIL: no map saved for floor $k"; status=1
+  fi
+done
+exit $status
