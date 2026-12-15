@@ -107,7 +107,7 @@ def lift_rides(gt):
         if not m and start is not None:
             rides.append((start, t[i]))
             start = None
-    return [r for r in rides if r[1] - r[0] > 1.0]
+    return [(float(a), float(b)) for a, b in rides if b - a > 1.0]
 
 
 def time_map(t_end, rides, fps, drive_speed, lift_speed):
@@ -181,9 +181,10 @@ def camera_plan(sim, rx, ry, rz, ryaw, rides, t_end, fps):
     d = 6.5
     drone_pos = np.stack([rx - d * np.cos(head + 0.55 + swing), ry - d * np.sin(head + 0.55 + swing), rz + 4.2], 1)
     drone_look = np.stack([rx + 1.2 * np.cos(head), ry + 1.2 * np.sin(head), rz + 0.3], 1)
-    # Lift: from the west-south-west, level with the robot.
-    lift_pos = np.stack([np.full(n, LIFT_XY[0] - 7.5), np.full(n, LIFT_XY[1] - 6.0), rz + 2.6], 1)
-    lift_look = np.stack([np.full(n, LIFT_XY[0] + 1.5), np.full(n, LIFT_XY[1]), rz + 0.6], 1)
+    # Lift: from the west-south-west, just above the robot, so that the slab it
+    # rides past crosses the view only while the robot passes it.
+    lift_pos = np.stack([np.full(n, LIFT_XY[0] - 5.5), np.full(n, LIFT_XY[1] - 4.5), rz + 1.0], 1)
+    lift_look = np.stack([np.full(n, LIFT_XY[0] + 1.5), np.full(n, LIFT_XY[1]), rz + 0.5], 1)
     # Weights: orbit in intro/outro, lift around rides, drone otherwise.
     w_orbit = np.clip(np.maximum(INTRO + 1.5 - vt, vt - (vt[-1] - OUTRO)) / 1.5, 0, 1)
     w_lift = np.zeros(n)
