@@ -37,6 +37,7 @@
 #include "mfslam/occupancy_grid.hpp"
 #include "mfslam/optimizer2d.hpp"
 #include "mfslam/pose_graph4d.hpp"
+#include "mfslam/manhattan.hpp"
 #include "mfslam/scan.hpp"
 #include "mfslam/scan_context.hpp"
 #include "mfslam/slam2d.hpp"
@@ -62,6 +63,18 @@ struct MultiFloorSlamParams {
   /// residual, m); otherwise the view changed (cabin to floor, doors) and the
   /// scan becomes the new reference.
   double transition_max_rmse = 0.05;
+  /// Building grid heading prior (see manhattan.hpp): every keyframe whose
+  /// scan shows a clear wall grid gets a yaw-only edge to the grid direction,
+  /// fixed by the first keyframes near the start. Keeps floors reached by lift (and
+  /// long corridors) aligned with the rest of the building. Turn it off for
+  /// buildings whose walls do not follow one grid.
+  bool grid_prior = true;
+  ManhattanParams grid;
+  double grid_gate = 0.035;       ///< rad, keyframes farther than this from the grid get no edge
+  double grid_min_sigma = 0.003;  ///< rad, lower bound on one keyframe's direction noise
+  int grid_optimise_every = 20;   ///< optimise after this many new grid edges (without a loop closure)
+  /// The first keyframes with a clear grid fix the grid direction (no edge).
+  int grid_anchor_keyframes = 30;
 
   MultiFloorSlamParams();
 };
@@ -104,6 +117,8 @@ class MultiFloorSlam {
   int numRelocalizations() const { return num_relocs_; }
   /// True while the current visit of a known floor is not yet fused.
   bool fusionPending() const { return fusion_pending_; }
+  /// Keyframes tied to the building's wall grid (grid_prior).
+  int numGridEdges() const { return num_grid_edges_; }
   /// Transitions whose planar odometry was found wrong at fusion and dropped.
   int numTransitionFixes() const { return num_transition_fixes_; }
   std::vector<FloorSummary> floors() const;
@@ -143,6 +158,11 @@ class MultiFloorSlam {
   bool tryLoopClosure(int id, const PointCloud2& pts, LoopMode mode, bool register_keyframe = true);
   void runOptimisation();
   void rebuildLocalMap();
+  void addGridAnchor(int id);
+  bool isGridAnchor(int id) const;
+  void addGridEdge(int id);
+  /// Re-anchors every grid edge to the current grid direction (before optimising).
+  void updateGridEdges();
 
   MultiFloorSlamParams p_;
   FloorTracker tracker_;
@@ -179,6 +199,14 @@ class MultiFloorSlam {
   bool resume_pending_ = false;
   std::optional<SE2> start_guess_;
   int num_transition_fixes_ = 0;
+  /// Wall grid direction of every keyframe's scan (sensor frame), if clear.
+  std::vector<std::optional<GridDirection>> grid_dirs_;
+  int grid_edges_since_opt_ = 0;
+  /// Building grid direction in the map frame, once the anchors are in.
+  std::optional<double> grid_angle_;
+  Eigen::Vector2d grid_sum_ = Eigen::Vector2d::Zero();
+  int grid_anchors_ = 0;
+  int num_grid_edges_ = 0;
 };
 
 }  // namespace mfslam

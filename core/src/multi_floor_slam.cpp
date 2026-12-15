@@ -170,6 +170,9 @@ void MultiFloorSlam::addKeyframe(double t, const LaserScan& scan, const PointClo
                    EdgeType::Odometry);
   }
   keyframes_.push_back({id, floor, t, scan, pts});
+  grid_dirs_.push_back(p_.grid_prior ? gridDirection(pts, p_.grid) : std::nullopt);
+  addGridAnchor(id);
+  addGridEdge(id);
   last_keyframe_ = id;
   local_map_valid_ = false;
 
@@ -191,6 +194,73 @@ void MultiFloorSlam::addKeyframe(double t, const LaserScan& scan, const PointClo
     tryLoopClosure(id, pts, LoopMode::Normal);
   } else {
     fd.detector.addAndDetect(id, pts, pose_.planar());
+  }
+  // Without loop closures (a floor visited once), the grid edges still need
+  // an optimisation to act.
+  if (grid_edges_since_opt_ >= p_.grid_optimise_every) runOptimisation();
+}
+
+void MultiFloorSlam::addGridAnchor(int id) {
+  // The grid direction in the map frame comes from the first keyframes with
+  // a clear grid (the anchors), at their estimates when they were made: close
+  // to the start pose, which fixes the map frame, so their headings are
+  // accurate. It is then frozen. Taken from optimised estimates instead, the
+  // grid and every keyframe following it could turn together, held only by
+  // the first odometry edges.
+  if (grid_angle_ || !isGridAnchor(id)) return;
+  const auto& g = grid_dirs_[static_cast<std::size_t>(id)];
+  const double a = graph_.node(id).pose.yaw() + g->angle;
+  const double sig = std::max(g->sigma, p_.grid_min_sigma);
+  grid_sum_ += Eigen::Vector2d(std::cos(4.0 * a), std::sin(4.0 * a)) / (sig * sig);
+  if (++grid_anchors_ >= p_.grid_anchor_keyframes && grid_sum_.norm() > 0.0)
+    grid_angle_ = wrapQuarter(std::atan2(grid_sum_.y(), grid_sum_.x()) / 4.0);
+}
+
+bool MultiFloorSlam::isGridAnchor(int id) const {
+  int n = 0;
+  for (int k = 0; k <= id && k < static_cast<int>(grid_dirs_.size()); ++k)
+    if (grid_dirs_[static_cast<std::size_t>(k)] && ++n > p_.grid_anchor_keyframes) return false;
+  return grid_dirs_[static_cast<std::size_t>(id)].has_value();
+}
+
+namespace {
+/// Yaw-only grid edge from node 0 (fixed: a prior on the keyframe's yaw).
+/// x, y and z carry no information; they stay at the current relative pose.
+Pose4D gridMeasurement(const Pose4D& from, const Pose4D& to, double target_yaw) {
+  const Pose4D rel = from.between(to);
+  return Pose4D(rel.x(), rel.y(), rel.z(), wrapAngle(target_yaw - from.yaw()));
+}
+}  // namespace
+
+void MultiFloorSlam::addGridEdge(int id) {
+  if (!p_.grid_prior || id == 0 || !graph_.hasNode(0)) return;
+  const auto& g = grid_dirs_[static_cast<std::size_t>(id)];
+  if (!g || isGridAnchor(id)) return;
+  const auto& grid = grid_angle_;
+  if (!grid) return;
+  const Pose4D& p = graph_.node(id).pose;
+  const double r = wrapQuarter(*grid - g->angle - p.yaw());
+  if (std::abs(r) > p_.grid_gate) return;
+  const double sig = std::max(g->sigma, p_.grid_min_sigma);
+  Matrix4d info = Matrix4d::Identity() * 1e-9;
+  info(3, 3) = 1.0 / (sig * sig);
+  graph_.addEdge(0, id, gridMeasurement(graph_.node(0).pose, p, p.yaw() + r), info, EdgeType::Heading);
+  ++num_grid_edges_;
+  ++grid_edges_since_opt_;
+}
+
+void MultiFloorSlam::updateGridEdges() {
+  const auto& grid = grid_angle_;
+  if (!grid) return;
+  const auto& edges = graph_.edges();
+  for (std::size_t i = 0; i < edges.size(); ++i) {
+    const auto& e = edges[i];
+    if (e.type != EdgeType::Heading) continue;
+    const auto& g = grid_dirs_[static_cast<std::size_t>(e.to)];
+    if (!g) continue;
+    const Pose4D& p = graph_.node(e.to).pose;
+    const double r = wrapQuarter(*grid - g->angle - p.yaw());
+    graph_.setEdgeMeasurement(i, gridMeasurement(graph_.node(e.from).pose, p, p.yaw() + r));
   }
 }
 
@@ -285,6 +355,8 @@ bool MultiFloorSlam::tryLoopClosure(int id, const PointCloud2& pts, LoopMode mod
 void MultiFloorSlam::runOptimisation() {
   const int id = last_keyframe_;
   const Pose4D before = graph_.node(id).pose;
+  grid_edges_since_opt_ = 0;
+  updateGridEdges();
   const OptimizerResult r = optimize(graph_, p_.slam.optimizer);
   if (!r.success) return;
   const Pose4D& after = graph_.node(id).pose;
@@ -400,6 +472,14 @@ bool MultiFloorSlam::loadMap(std::istream& in, std::string* error) {
 
   graph_ = std::move(g);
   keyframes_ = std::move(kfs);
+  grid_dirs_.clear();
+  grid_angle_.reset();
+  grid_anchors_ = 0;
+  grid_sum_.setZero();
+  for (const auto& kf : keyframes_) {
+    grid_dirs_.push_back(p_.grid_prior ? gridDirection(kf.points, p_.grid) : std::nullopt);
+    addGridAnchor(kf.id);  // from the saved (optimised) poses
+  }
   floors_.clear();
   for (const auto& kf : keyframes_) {
     FloorData& fd = floorData(kf.floor);
@@ -410,6 +490,8 @@ bool MultiFloorSlam::loadMap(std::istream& in, std::string* error) {
     if (e.type == EdgeType::Loop) {
       ++num_loops_;
       ++floorData(graph_.node(e.to).floor).loops;
+    } else if (e.type == EdgeType::Heading) {
+      ++num_grid_edges_;
     }
   last_keyframe_ = keyframes_.empty() ? -1 : keyframes_.back().id;
   tracker_.restore(levels, keyframes_.empty() ? 0 : keyframes_.front().floor);
