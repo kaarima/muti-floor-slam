@@ -35,7 +35,7 @@ for i in $(seq 1 "$max"); do
   fi
   sleep 1
 done
-sleep 2
+sleep 4  # one more map publish (every 2 s) after the tour, for the recorder
 
 kill -INT $pid
 for _ in $(seq 1 15); do kill -0 $pid 2>/dev/null || break; sleep 1; done
