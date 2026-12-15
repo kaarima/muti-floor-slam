@@ -1,16 +1,28 @@
 #!/usr/bin/env bash
 # Runs the Gazebo tour with mfslam and the baselines and writes a comparison.
-#   ros2/mfslam_gazebo/test/benchmark.sh [ROUTE=full] [OUTPUT_DIR=benchmark]
+#   ros2/mfslam_gazebo/test/benchmark.sh [ROUTE=full] [OUTPUT_DIR=benchmark] [SYSTEM...]
+# SYSTEMs default to mfslam slam_toolbox rtabmap, plus strataslam when it is
+# installed and STRATASLAM_PROFILE is set. The CI workflow runs one system per
+# job and compares at the end (eval/compare.py on every */planar.json).
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 evaldir="$here/../../../eval"
 route=${1:-full}
 out=${2:-benchmark}
 mkdir -p "$out"
-for system in mfslam slam_toolbox rtabmap; do
+shift 2 2>/dev/null || shift $#
+systems=("$@")
+if [ ${#systems[@]} -eq 0 ]; then
+  systems=(mfslam slam_toolbox rtabmap)
+  [ -n "${STRATASLAM_PROFILE:-}" ] && ros2 pkg prefix strataslam_ros >/dev/null 2>&1 && systems+=(strataslam)
+fi
+status=0
+for system in "${systems[@]}"; do
   if "$here/run_tour.sh" "$system" "$route" "$out/$system" 2400; then
     floors=()
-    [ "$system" = mfslam ] && floors=(--floors "$out/$system/floors.csv" --num-floors 3)
+    # Floor labels: mfslam's own, and StrataSLAM's floor state when it gave one.
+    [ "$system" = mfslam ] || { [ "$system" = strataslam ] && [ -s "$out/$system/floors.csv" ]; } \
+      && floors=(--floors "$out/$system/floors.csv" --num-floors 3)
     # Same 2D comparison for everyone, plus the full 4-DoF one for mfslam.
     python3 "$evaldir/evaluate.py" "$out/$system/estimate.tum" "$out/$system/ground_truth.tum" --planar \
       "${floors[@]}" --json "$out/$system/planar.json"
@@ -28,6 +40,14 @@ for system in mfslam slam_toolbox rtabmap; do
       python3 "$evaldir/map_quality.py" "$out/$system/maps/map.yaml" --building-floor all "${align[@]}" \
         --json "$out/$system/map_all.json"
     fi
+  else
+    status=1
   fi
 done
-python3 "$evaldir/compare.py" "$out"/*/planar.json --title "Gazebo office building, $route tour" | tee "$out/comparison.md"
+results=("$out"/*/planar.json)
+if [ -e "${results[0]}" ]; then
+  python3 "$evaldir/compare.py" "${results[@]}" --title "Gazebo office building, $route tour" | tee "$out/comparison.md"
+else
+  echo "no finished tour to compare" | tee "$out/comparison.md"
+fi
+exit $status

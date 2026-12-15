@@ -1,6 +1,7 @@
 name: Benchmark
-# mfslam vs baselines on the Gazebo multi-floor building. Slow (three full
-# tours), so it runs on demand and weekly, not on every push.
+# mfslam vs baselines on the Gazebo multi-floor building. Slow (one full tour
+# per system), so it runs on demand and weekly, not on every push. One job per
+# system, in parallel; the last job puts the results in one table.
 on:
   workflow_dispatch:
     inputs:
@@ -11,10 +12,14 @@ on:
     - cron: '23 3 * * 1'
 
 jobs:
-  gazebo:
+  tour:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     container: ros:jazzy-ros-base
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [mfslam, slam_toolbox, rtabmap, strataslam]
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
@@ -22,22 +27,82 @@ jobs:
           apt-get update
           rosdep update --rosdistro jazzy
           rosdep install --from-paths ros2 --ignore-src -y --rosdistro jazzy --skip-keys rviz2
-          apt-get install -y ros-jazzy-slam-toolbox ros-jazzy-rtabmap-ros python3-numpy
+          apt-get install -y python3-numpy
+          case "${{ matrix.system }}" in
+            slam_toolbox) apt-get install -y ros-jazzy-slam-toolbox ;;
+            rtabmap) apt-get install -y ros-jazzy-rtabmap-ros ;;
+          esac
       - name: Build
         shell: bash
         run: |
           source /opt/ros/jazzy/setup.bash
           colcon build --base-paths ros2 --cmake-args -DCMAKE_BUILD_TYPE=Release
-      - name: Run the tours and compare
+      # StrataSLAM (3D LiDAR, floor-aware) from its repository, as its README
+      # says: install_deps.sh ros, then colcon. The first build downloads
+      # small_gicp. Profile: its ground_lidar template (cloud on /points),
+      # with TF output off so the wheel odometry keeps odom -> base_link.
+      - name: Build StrataSLAM
+        if: matrix.system == 'strataslam'
         shell: bash
         run: |
+          apt-get install -y git sudo python3-yaml
+          mkdir -p "$HOME/strataslam_ws/src" && cd "$HOME/strataslam_ws/src"
+          git clone --depth 1 https://github.com/EasyNavigation/StrataSLAM.git strataslam
+          echo "StrataSLAM commit: $(git -C strataslam rev-parse HEAD)" | tee "$GITHUB_WORKSPACE/strataslam_commit.txt"
+          cd ..
+          source /opt/ros/jazzy/setup.bash
+          src/strataslam/scripts/install_deps.sh ros
+          colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release
           source install/setup.bash
-          ros2/mfslam_gazebo/test/benchmark.sh "${{ github.event.inputs.route || 'full' }}" "$GITHUB_WORKSPACE/benchmark"
+          prefix=$(ros2 pkg prefix strataslam_ros)
+          python3 - "$prefix/share/strataslam_ros/profiles/ground_lidar.yaml" "$GITHUB_WORKSPACE/strataslam_profile.yaml" <<'PY'
+          import sys, yaml
+          p = yaml.safe_load(open(sys.argv[1]))
+          p.setdefault('output', {})['publish_tf'] = False
+          yaml.safe_dump(p, open(sys.argv[2], 'w'), sort_keys=False)
+          print(open(sys.argv[2]).read())
+          PY
+      - name: Run the tour
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          if [ -f "$HOME/strataslam_ws/install/setup.bash" ]; then source "$HOME/strataslam_ws/install/setup.bash"; fi
+          source install/local_setup.bash
+          export STRATASLAM_PROFILE="$GITHUB_WORKSPACE/strataslam_profile.yaml"
+          if [ "${{ matrix.system }}" = strataslam ]; then
+            strataslam doctor "$STRATASLAM_PROFILE" || true
+          fi
+          ros2/mfslam_gazebo/test/benchmark.sh "${{ github.event.inputs.route || 'full' }}" \
+            "$GITHUB_WORKSPACE/benchmark" "${{ matrix.system }}"
+          cp "$GITHUB_WORKSPACE"/strataslam_*.* "$GITHUB_WORKSPACE/benchmark/${{ matrix.system }}/" 2>/dev/null || true
           cat "$GITHUB_WORKSPACE/benchmark/comparison.md" >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload runs
+      - name: Upload run
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: benchmark
+          name: benchmark-${{ matrix.system }}
           path: benchmark
           if-no-files-found: ignore
+
+  compare:
+    needs: tour
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: benchmark-*
+          merge-multiple: true
+          path: benchmark
+      - name: Compare
+        run: |
+          shopt -s nullglob
+          results=(benchmark/*/planar.json)
+          if [ ${#results[@]} -eq 0 ]; then echo "no finished tour" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; fi
+          python3 eval/compare.py "${results[@]}" --title "Gazebo office building, ${{ github.event.inputs.route || 'full' }} tour" \
+            | tee benchmark/comparison.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark
+          path: benchmark

@@ -21,8 +21,12 @@ SPAWN = (3.0, 7.0)
 LIFT = (1.0, 7.0)
 FLOOR_HEIGHT = 3.0
 
+# The room's east-west leg runs at y = 5.5, not 5 as in the core simulator's
+# tour: the desk at (8..9, 3..5) has its north edge at y = 5, and the 0.3 m
+# wide robot drove into it (the first full benchmark run stalled there).
 ROOM_LOOP = [('drive', 10, 7), ('drive', 10, 4.5), ('drive', 11, 2), ('drive', 7, 1.5),
-             ('drive', 7, 5), ('drive', 10, 5), ('drive', 10, 7)]
+             ('drive', 7, 5.5), ('drive', 10, 5.5), ('drive', 10, 7)]
+STUCK_AFTER = 90.0  # s without getting 0.2 m closer to a waypoint: give up
 ROUTES = {
     # All three floors and a room (about 10 minutes).
     'full': (
@@ -65,6 +69,8 @@ class Tour(Node):
         self.tour = ROUTES[route]
         self.wait_until = None
         self.finished = False
+        self.best_dist = None      # closest distance to the current waypoint so far
+        self.best_since = None     # time it was reached
         self.speed = self.declare_parameter('speed', 0.4).value
         self.create_timer(0.05, self.control)
         self.get_logger().info(f'tour "{route}" with {len(self.tour)} steps')
@@ -131,7 +137,18 @@ class Tour(Node):
             x, y, yaw = self.pose
             dx, dy = action[1] - x, action[2] - y
             dist = math.hypot(dx, dy)
+            if self.best_dist is None or dist < self.best_dist - 0.2:
+                self.best_dist, self.best_since = dist, self.now()
+            elif self.now() - self.best_since > STUCK_AFTER:
+                # Collision or a waypoint out of reach: stop instead of
+                # pushing against a wall until the benchmark times out.
+                self.get_logger().error(f'tour STUCK on the way to ({action[1]}, {action[2]}) at '
+                                        f'({x:.2f}, {y:.2f}), {dist:.2f} m away')
+                self.step = len(self.tour)
+                self.cmd.publish(Twist())
+                return
             if dist < 0.1:
+                self.best_dist = None
                 odom = f'({self.odom[0]:.2f}, {self.odom[1]:.2f}, {math.degrees(self.odom[2]):.0f} deg)' \
                     if self.odom else 'n/a'
                 self.get_logger().info(f'reached ({action[1]}, {action[2]}), yaw {math.degrees(yaw):.0f} deg, '

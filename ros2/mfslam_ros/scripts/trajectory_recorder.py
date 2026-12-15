@@ -7,6 +7,11 @@ For every ground-truth message (nav_msgs/Odometry, e.g. from Gazebo), writes
   odometry.tum      TF odom_frame -> base_frame at that time (raw odometry, for comparison)
 and whenever mfslam/floor changes
   floors.csv        "t floor"
+For a system that does not publish map -> base_link on TF (StrataSLAM is run
+with publish_tf off), estimate_topic names a nav_msgs/Odometry topic to take
+the estimate from instead (nearest message within 0.2 s), and
+floor_state_topic a topic of any type whose integer field named like "floor"
+gives the current floor for floors.csv.
 Lines are flushed as they are written, so the files are usable after a kill.
 Every map received on map_topics (nav_msgs/OccupancyGrid) is saved as
   maps/<name>.pgm + .yaml   map_server format; <name> is the topic without
@@ -16,7 +21,9 @@ replacing the previous one, so the last map before a kill is on disk.
 ros2 run mfslam_ros trajectory_recorder.py --ros-args -p output_dir:=/tmp/run
 """
 
+import bisect
 import collections
+import importlib
 import math
 import os
 
@@ -66,6 +73,18 @@ class Recorder(Node):
             name = topic.strip('/')
             name = name[:-len('/map')] if name.endswith('/map') else name.replace('/', '_')
             self.create_subscription(OccupancyGrid, topic, lambda msg, n=name: self.on_map(n, msg), latched)
+        # Estimate from a topic instead of TF (optional).
+        self.est_times, self.est_poses = [], []
+        self.est_frame_logged = False
+        est_topic = self.declare_parameter('estimate_topic', '').value
+        if est_topic:
+            self.create_subscription(Odometry, est_topic, self.on_estimate, 50)
+            self.get_logger().info(f'estimate from {est_topic} instead of TF')
+        self.floor_state_topic = self.declare_parameter('floor_state_topic', '').value
+        self.floor_state_sub = None
+        self.last_floor = None
+        if self.floor_state_topic:
+            self.create_timer(1.0, self.subscribe_floor_state)
         self.create_timer(0.05, self.process)
         self.create_timer(10.0, lambda: self.get_logger().info(
             f'{self.count} poses recorded, {self.failed} TF lookups failed'))
@@ -87,15 +106,65 @@ class Recorder(Node):
         while self.queue and Time.from_msg(self.queue[0].header.stamp).nanoseconds * 1e-9 <= now - self.delay:
             self.record(self.queue.popleft())
 
+    def on_estimate(self, msg):
+        t = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
+        now = self.get_clock().now().nanoseconds * 1e-9
+        if abs(t - now) > 60.0:
+            t = now  # stamped with another clock than the simulation's: use arrival time
+        if not self.est_frame_logged:
+            self.est_frame_logged = True
+            self.get_logger().info(f'estimate frames: {msg.header.frame_id} -> {msg.child_frame_id}')
+        if self.est_times and t <= self.est_times[-1]:
+            return
+        self.est_times.append(t)
+        self.est_poses.append(msg.pose.pose)
+
+    def estimate_at(self, t):
+        i = bisect.bisect_left(self.est_times, t)
+        best = None
+        for j in (i - 1, i):
+            if 0 <= j < len(self.est_times) and abs(self.est_times[j] - t) <= 0.2:
+                if best is None or abs(self.est_times[j] - t) < abs(self.est_times[best] - t):
+                    best = j
+        return None if best is None else self.est_poses[best]
+
+    def subscribe_floor_state(self):
+        """Subscribes to floor_state_topic once its type is known."""
+        if self.floor_state_sub is not None:
+            return
+        for name, types in self.get_topic_names_and_types():
+            if name == self.floor_state_topic and types:
+                pkg, _, typ = types[0].split('/')
+                cls = getattr(importlib.import_module(f'{pkg}.msg'), typ)
+                self.floor_state_sub = self.create_subscription(cls, name, self.on_floor_state, 10)
+                self.get_logger().info(f'floor state from {name} ({types[0]})')
+
+    def on_floor_state(self, msg):
+        floor = find_floor_field(msg)
+        if floor is None or floor == self.last_floor:
+            return
+        self.last_floor = floor
+        t = self.get_clock().now().nanoseconds * 1e-9
+        self.floors.write(f'{t:.3f} {floor}\n')
+        self.floors.flush()
+        self.get_logger().info(f'floor {floor} at t = {t:.1f} s ({type(msg).__name__})')
+
     def record(self, msg):
         stamp = Time.from_msg(msg.header.stamp)
         t = stamp.nanoseconds * 1e-9
-        try:
-            tf = self.tf_buffer.lookup_transform(self.map_frame, self.base_frame, stamp, Duration(seconds=0))
-        except TransformException:
-            self.failed += 1  # SLAM not running yet, or no TF at this time
-            return
-        self.est.write(self.line(t, tf.transform.translation, tf.transform.rotation))
+        if self.est_times or self.get_parameter('estimate_topic').value:
+            pose = self.estimate_at(t)
+            if pose is None:
+                self.failed += 1
+                return
+            self.est.write(self.line(t, pose.position, pose.orientation))
+        else:
+            try:
+                tf = self.tf_buffer.lookup_transform(self.map_frame, self.base_frame, stamp, Duration(seconds=0))
+            except TransformException:
+                self.failed += 1  # SLAM not running yet, or no TF at this time
+                return
+            self.est.write(self.line(t, tf.transform.translation, tf.transform.rotation))
         self.gt.write(self.line(t, msg.pose.pose.position, msg.pose.pose.orientation))
         try:
             od = self.tf_buffer.lookup_transform(self.odom_frame, self.base_frame, stamp, Duration(seconds=0))
@@ -129,6 +198,25 @@ class Recorder(Node):
         self.floors.write(f'{t:.3f} {msg.data}\n')
         self.floors.flush()
         self.get_logger().info(f'floor {msg.data} at t = {t:.1f} s')
+
+
+def find_floor_field(msg, depth=0):
+    """First integer field whose name contains 'floor' or 'level' (current
+    floor preferred), searched through nested messages; None if there is none."""
+    if depth > 3 or not hasattr(msg, 'get_fields_and_field_types'):
+        return None
+    fields = list(msg.get_fields_and_field_types())
+    ranked = sorted(fields, key=lambda n: (not n.startswith('current'), 'floor' not in n and 'level' not in n))
+    for name in ranked:
+        value = getattr(msg, name)
+        if isinstance(value, int) and not isinstance(value, bool) and ('floor' in name or 'level' in name) \
+                and 'count' not in name and 'num' not in name:
+            return value
+    for name in fields:
+        found = find_floor_field(getattr(msg, name), depth + 1)
+        if found is not None:
+            return found
+    return None
 
 
 def grid_to_pgm(width, height, data):

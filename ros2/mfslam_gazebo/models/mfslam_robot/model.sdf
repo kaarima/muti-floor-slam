@@ -1,7 +1,8 @@
 <?xml version="1.0"?>
 <!-- Differential-drive robot for the multi-floor SLAM simulation: 360 deg 2D
      LiDAR (RPLidar-like, 10 Hz, 12 m, 2 cm noise), IMU and air pressure
-     sensor (about 2 Pa = 0.17 m noise, BMP388-like). -->
+     sensor (about 2 Pa = 0.17 m noise, BMP388-like), and an optional 16-ring
+     3D LiDAR for 3D baselines. -->
 <sdf version="1.9">
   <model name="mfslam_robot">
     <link name="base_link">
@@ -53,6 +54,55 @@
           </noise>
         </lidar>
       </sensor>
+      <!-- lidar3d begin: 16-ring 3D LiDAR (VLP-16-like: +-15 deg, 0.4 deg, 30 m, 10 Hz)
+           for 3D systems such as StrataSLAM. mfslam keeps using the 2D scan. The
+           launch file removes this block unless lidar3d:=true (it costs
+           rendering time). Frame "lidar3d" = 0.40 m above base_link. -->
+      <visual name="lidar3d_mast">
+        <pose>-0.05 0 0.27 0 0 0</pose>
+        <geometry><cylinder><radius>0.015</radius><length>0.22</length></cylinder></geometry>
+        <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material>
+      </visual>
+      <visual name="lidar3d_visual">
+        <pose>-0.05 0 0.40 0 0 0</pose>
+        <geometry><cylinder><radius>0.05</radius><length>0.07</length></cylinder></geometry>
+        <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse></material>
+      </visual>
+      <sensor name="lidar3d" type="gpu_lidar">
+        <pose>-0.05 0 0.40 0 0 0</pose>
+        <topic>/lidar3d</topic>
+        <gz_frame_id>lidar3d</gz_frame_id>
+        <update_rate>10</update_rate>
+        <always_on>true</always_on>
+        <visualize>false</visualize>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>900</samples>
+              <resolution>1</resolution>
+              <min_angle>-3.14159</min_angle>
+              <max_angle>3.13460</max_angle>
+            </horizontal>
+            <vertical>
+              <samples>16</samples>
+              <resolution>1</resolution>
+              <min_angle>-0.261799</min_angle>
+              <max_angle>0.261799</max_angle>
+            </vertical>
+          </scan>
+          <range>
+            <min>0.3</min>
+            <max>30.0</max>
+            <resolution>0.01</resolution>
+          </range>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.02</stddev>
+          </noise>
+        </lidar>
+      </sensor>
+      <!-- lidar3d end -->
       <sensor name="imu" type="imu">
         <topic>/imu</topic>
         <gz_frame_id>base_link</gz_frame_id>
