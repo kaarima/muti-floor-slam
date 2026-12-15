@@ -2,11 +2,14 @@
 // writes everything the evaluation scripts need, so the whole pipeline
 // (SLAM -> eval/evaluate.py -> eval/map_quality.py) runs without ROS:
 //
-//   mfslam_run_sim OUTPUT_DIR [SEED]
+//   mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid]
+//
+// --no-grid turns off the building grid heading prior (for comparison).
 //
 //   OUTPUT_DIR/estimate.tum      online estimate after every scan (map frame)
 //   OUTPUT_DIR/ground_truth.tum  true pose at the same times (world frame)
 //   OUTPUT_DIR/odometry.tum      simulated wheel odometry
+//   OUTPUT_DIR/keyframes.tum     keyframe poses in the final optimised graph
 //   OUTPUT_DIR/floors.csv        "t floor" at the start and at every floor change
 //   OUTPUT_DIR/maps/floor_<id>.{pgm,yaml}  final map of every floor (map frame)
 //   OUTPUT_DIR/walls/floor_<k>.txt         true walls of world floor k
@@ -74,13 +77,22 @@ void writeTum(std::ostream& out, double t, double x, double y, double z, double 
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc < 2) {
-    std::cerr << "usage: mfslam_run_sim OUTPUT_DIR [SEED]\n";
+  std::vector<std::string> args;
+  bool grid_prior = true;
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "--no-grid")
+      grid_prior = false;
+    else
+      args.push_back(a);
+  }
+  if (args.empty()) {
+    std::cerr << "usage: mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid]\n";
     return 2;
   }
   namespace fs = std::filesystem;
-  const fs::path out = argv[1];
-  const auto seed = static_cast<std::uint32_t>(argc > 2 ? std::stoul(argv[2]) : 1);
+  const fs::path out = args[0];
+  const auto seed = static_cast<std::uint32_t>(args.size() > 1 ? std::stoul(args[1]) : 1);
   fs::create_directories(out / "maps");
   fs::create_directories(out / "walls");
 
@@ -106,7 +118,9 @@ int main(int argc, char** argv) {
   baro.seed = seed;
   const auto alt = simulateBarometer(truth, baro);
 
-  MultiFloorSlam slam;  // map frame = first pose
+  MultiFloorSlamParams params;
+  params.grid_prior = grid_prior;
+  MultiFloorSlam slam(params);  // map frame = first pose
   LidarConfig lidar;
   lidar.range_noise_std = 0.02;
   std::ofstream est(out / "estimate.tum"), gt(out / "ground_truth.tum"), od(out / "odometry.tum"),
@@ -129,6 +143,13 @@ int main(int argc, char** argv) {
     }
   }
 
+  {
+    std::ofstream kf(out / "keyframes.tum");
+    for (const auto& k : slam.keyframes()) {
+      const Pose4D& p = slam.graph().node(k.id).pose;
+      writeTum(kf, k.t, p.x(), p.y(), p.z(), p.yaw());
+    }
+  }
   for (const auto& f : slam.floors()) {
     const std::string base = "floor_" + (f.floor < 0 ? "m" + std::to_string(-f.floor) : std::to_string(f.floor));
     const OccupancyGrid grid = slam.floorMap(f.floor);
@@ -139,7 +160,8 @@ int main(int argc, char** argv) {
     }
   }
   std::cout << truth.back().t << " s simulated, " << slam.keyframes().size() << " keyframes, "
-            << slam.floors().size() << " floors, " << slam.numLoopClosures() << " loop closures; written to "
+            << slam.floors().size() << " floors, " << slam.numLoopClosures() << " loop closures, "
+            << slam.numGridEdges() << " grid edges; written to "
             << out.string() << "\n";
   return 0;
 }

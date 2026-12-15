@@ -17,6 +17,6 @@ status=0
 for k in 0 1 2; do
   python3 "$root/eval/map_quality.py" "$out/maps/floor_$k.yaml" --walls "$out/walls/floor_$k.txt" \
     --estimate "$out/estimate.tum" --ground-truth "$out/ground_truth.tum" \
-    --min-f1 0.85 --json "$out/map_floor_$k.json" || status=1
+    --min-f1 0.93 --json "$out/map_floor_$k.json" || status=1
 done
 exit $status
