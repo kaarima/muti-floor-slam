@@ -8,6 +8,9 @@ on:
       route:
         description: 'Tour route (short or full)'
         default: 'full'
+      systems:
+        description: 'Systems to run, as a JSON list'
+        default: '["mfslam", "slam_toolbox", "rtabmap", "strataslam"]'
   schedule:
     - cron: '23 3 * * 1'
 
@@ -19,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [mfslam, slam_toolbox, rtabmap, strataslam]
+        system: ${{ fromJSON(github.event.inputs.systems || '["mfslam", "slam_toolbox", "rtabmap", "strataslam"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
@@ -45,13 +48,16 @@ jobs:
         if: matrix.system == 'strataslam'
         shell: bash
         run: |
+          # The container's package index can be older than the mirror: refresh
+          # it right before StrataSLAM's own apt installs.
+          apt-get update
           apt-get install -y git sudo python3-yaml
           mkdir -p "$HOME/strataslam_ws/src" && cd "$HOME/strataslam_ws/src"
           git clone --depth 1 https://github.com/EasyNavigation/StrataSLAM.git strataslam
           echo "StrataSLAM commit: $(git -C strataslam rev-parse HEAD)" | tee "$GITHUB_WORKSPACE/strataslam_commit.txt"
           cd ..
           source /opt/ros/jazzy/setup.bash
-          src/strataslam/scripts/install_deps.sh ros
+          src/strataslam/scripts/install_deps.sh ros || { apt-get update; src/strataslam/scripts/install_deps.sh ros; }
           colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release
           source install/setup.bash
           prefix=$(ros2 pkg prefix strataslam_ros)
