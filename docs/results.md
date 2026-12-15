@@ -145,8 +145,37 @@ and RTAB-Map (2D LiDAR mode, ICP registration, 3-DoF) on the full Gazebo tour
 (floors 0 -> 1 -> 2 -> 0). The comparison table is written by
 `eval/compare.py` into the workflow's summary and its `benchmark` artifact.
 
-Pending: the first full run on the current version (grid prior, RTAB-Map)
-was still going when this was written.
+Full tour, one run (Benchmark workflow run 49578646798, commit 4f55d6e):
+
+| system | ATE RMSE (m) | ATE max (m) | yaw RMSE (deg) | RPE (% of 1 m) | floor labels | map score (F1) | poses |
+|---|---|---|---|---|---|---|---|
+| mfslam | **0.026** | **0.108** | **0.27** | **1.51** | **99.4 %** | **0.970** (one map per floor) | 4121 |
+| slam_toolbox | 0.052 | 0.181 | 2.80 | 2.91 | none | 0.960 (one map for all floors) | 4207 |
+| RTAB-Map | 0.200 | 0.505 | 2.73 | 2.66 | none | 0.563 (one map for all floors) | 4213 |
+| wheel odometry | 5.98 | 9.19 | 10.6 | | none | | 4213 |
+
+ATE after 4-DoF alignment, x-y-yaw only. mfslam's map score is the mean over
+its three floor maps (0.971, 0.970, 0.969, precision 1.000); the 2D baselines
+make one grid for the whole building, scored against the walls of all floors.
+With height, mfslam's full 4-DoF ATE is 0.056 m (z RMSE 0.050 m). The floor
+sequence 0 -> 1 -> 2 -> 0 was found with no wrong floor; the 0.6 % unlabelled
+are lift rides.
+
+What this shows, and what it does not:
+
+- In this building slam_toolbox does **not** lose its heading at the lift, as
+  the floor-unaware methods do in the core simulator: here the floors share
+  the outer walls and the lift is an open platform, so the walls it saw before
+  the ride are still in view after it. Its cost is the one merged map (the
+  three floors drawn on top of each other, no floor labels, nothing a planner
+  could use per floor), twice mfslam's ATE and ten times its yaw error.
+- RTAB-Map (2D ICP mode) stays within 0.5 m but its merged grid is blurred
+  (precision 0.54). We did not study why beyond these numbers.
+- One run per system; the numbers have run-to-run spread of a few millimetres
+  for mfslam (core simulator: section 1).
+
+The robot also carries an optional 16-ring 3D LiDAR (`lidar3d:=true`, cloud on
+`/points`), used only by StrataSLAM (section 5).
 
 ## 5. StrataSLAM
 
