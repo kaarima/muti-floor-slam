@@ -30,6 +30,6 @@ Work top to bottom. Each item should end with code that builds and tests that pa
 - [x] Gazebo multi-floor building world + robot with 2D LiDAR and IMU
 
 ## M5 – Evaluation
-- [ ] Evaluation scripts (ATE/RPE, map quality)
+- [x] Evaluation scripts (ATE/RPE, map quality)
 - [ ] Baselines: KISS-ICP, slam_toolbox, RTAB-Map, StrataSLAM
 - [ ] Real robot test in an INSAT building
