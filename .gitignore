@@ -10,3 +10,4 @@ data/
 __pycache__/
 *.pyc
 .pytest_cache/
+sim_run/
