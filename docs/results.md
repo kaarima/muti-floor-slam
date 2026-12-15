@@ -1,0 +1,214 @@
+# Results (simulation)
+
+This is the results section of the project, written to go into the paper.
+Everything here is simulation: the project is evaluated in a simulated
+building only, there is no real-robot test. Every number can be reproduced
+with the commands at the end; the benchmark itself is in `open_benchmark/`.
+
+## Setup
+
+**Building.** Three office floors 3 m apart, 28 m x 14 m each: a 27 m
+corridor, offices on both sides, one lift at the west end. Floors differ by a
+few pieces of furniture; a second variant has identical floors. The same
+layout exists in two simulators: the core simulator (C++, no ROS, used for
+many seeds) and Gazebo Harmonic (ROS 2 Jazzy, a moving lift and a physical
+robot).
+
+**Robot and sensors.** Differential drive, 2D LiDAR (360 beams, 12 m, 10 Hz,
+2 cm range noise), wheel odometry with 2 % scale error and drift (4.2 m ATE
+over the tour), barometer (0.15 m noise, weather-like drift).
+
+**Tour.** 446 s, 198 m: a room and the corridor on floor 0, lift to floor 1,
+lift to floor 2, lift back down to floor 0. Every system sees the same scans
+and odometry for a given seed.
+
+**Metrics.** Planar ATE (x, y, yaw) after a 4-DoF alignment of the whole
+trajectory, RPE per metre, floor label accuracy (share of on-floor time with
+the right floor), and a map score: F1 of precision (occupied cells within
+0.1 m of a true wall) and recall (observed true walls present in the map)
+against the true wall segments, per floor (`docs/m5-evaluation.md`).
+
+**Systems.**
+
+| system | what it is | floors |
+|---|---|---|
+| Wheel odometry | dead reckoning | no |
+| KISS-ICP [Vizzo 2023] | LiDAR odometry (3D, fed the scan as a flat cloud), no loop closure | no |
+| 2D SLAM, single map | this repository's single-floor SLAM (ICP, pose graph, Scan Context loop closure), one map for the building | no |
+| slam_toolbox [Macenski 2021] | standard ROS 2 2D SLAM (Gazebo only) | no |
+| RTAB-Map [Labbé 2019] | 2D LiDAR mode, ICP registration (Gazebo only) | no |
+| mfslam | this work: barometric floor tracking, one 4-DoF graph, per-floor maps, building-grid heading prior | yes |
+
+## 1. Mapping a 3-floor building (core simulator, 5 seeds)
+
+| system | ATE xy (m), median | worst seed (m) | yaw RMSE (deg) | floor labels | map score F1, median | worst map |
+|---|---|---|---|---|---|---|
+| Wheel odometry | 4.202 | 4.210 | 34.8 | n/a | 0.088 | 0.084 |
+| KISS-ICP | 5.874 | 294.0 | 15.4 | n/a | 0.095 | 0.002 |
+| 2D SLAM, single map | 8.710 | 10.856 | 44.2 | n/a | 0.079 | 0.048 |
+| mfslam | **0.016** | **0.021** | **0.13** | **99.4 %** | **0.966** | **0.958** |
+
+Read this table with care. **The large gaps to the baselines come from floor
+awareness, not from better scan matching.** None of the three baselines knows
+about floors:
+
+- The single-map 2D SLAM matches scans well on each floor (RPE 4 %, against
+  0.8 % for mfslam), but in the square lift cabin, which looks the same every
+  90 degrees, it loses its heading, and then draws the next floor rotated into
+  the same map. On identical floors it got through one seed of three without
+  this (ATE 4 cm, map F1 0.97), which shows the failure is the floor change,
+  not the corridors.
+- KISS-ICP is LiDAR odometry for 3D scans; on a flat 2D cloud it slides in the
+  27 m corridor and in the cabin, without wheel odometry or loop closure to
+  recover. Its result also varies a lot between runs with several threads
+  (0.3 to 1.6 m on the same seed); we report single-threaded runs, which are
+  repeatable. It is in the table as the LiDAR-only reference, not as a
+  competitor.
+- A floor-unaware system keeps one map for the building. Its map is scored
+  against the walls of all floors, so with different furniture per floor its
+  map score is low even with a perfect trajectory.
+
+The fair reading: in a multi-floor building, a 2D SLAM system needs to know
+about floor changes, and mfslam is one way to do it. A comparison with
+slam_toolbox and RTAB-Map on the Gazebo tour follows in section 4.
+
+### Ablation
+
+| mfslam variant | ATE xy (m), median | worst seed (m) | map F1, median | worst map |
+|---|---|---|---|---|
+| full | 0.016 | 0.021 | 0.966 | 0.958 |
+| without the building-grid heading prior | 0.024 | 0.049 | 0.960 | 0.799 |
+| without loop closure | 0.029 | 0.042 | 0.961 | 0.944 |
+
+The **building-grid heading prior** matters most for the maps. Each floor
+reached by lift inherits a small heading error from the ride (0.1 to 0.2
+degrees), which turns the whole floor and doubles walls far from the lift.
+mfslam estimates the dominant wall direction of every keyframe (modulo 90
+degrees), fixes the building's grid direction from the first 30 keyframes, and
+adds a yaw-only edge to the keyframes that agree with it (robust kernel,
+gated). Without it, one floor out of three in every seed lost 6 to 17 points
+of map score (worst 0.799); with it, every map of every seed scores 0.958 or
+more. Loop closure lowers the trajectory error by about half.
+
+## 2. Identical floors (core simulator, 3 seeds)
+
+| system | ATE xy (m), median | worst seed (m) | floor labels | map F1, median | worst map |
+|---|---|---|---|---|---|
+| Wheel odometry | 4.178 | 4.210 | n/a | 0.085 | 0.083 |
+| 2D SLAM, single map | 8.203 | 10.065 | n/a | 0.100 | 0.063 |
+| mfslam | 0.014 | 0.017 | 99.4 % | 0.967 | 0.961 |
+
+When mfslam maps the building from its first pose, floors are tracked with the
+barometer from a known start, so identical floors are no harder than distinct
+ones. The hard case is a robot that does not know where it is.
+
+## 3. Which floor? A kidnapped robot (core simulator, 3 seeds)
+
+The building is mapped first (same route on every floor). Then a second tour,
+with other noise, starts on floor 1 and visits floors 1 -> 2 -> 0 by lift;
+nobody tells the methods where it starts.
+
+| method | floors | right | wrong | unsure | confidently wrong | right once decidable |
+|---|---|---|---|---|---|---|
+| Single-scan place recognition | distinct | 17.4 % | 0.4 % | 82.3 % | 0.0 % | 13.4 % |
+| | identical | 0.1 % | 0.2 % | 99.7 % | 0.0 % | 0.0 % |
+| Appearance over time | distinct | 83.1 % | 12.1 % | 4.8 % | 9.9 % | 87.7 % |
+| | identical | 18.2 % | 50.2 % | 31.5 % | 0.0 % | 35.3 % |
+| Lift height changes only | distinct | 26.3 % | 0.0 % | 73.7 % | 0.0 % | 100 % |
+| | identical | 26.3 % | 0.0 % | 73.7 % | 0.0 % | 100 % |
+| **Appearance + height (mfslam)** | distinct | **92.1 %** | 3.2 % | 4.7 % | 3.2 % | **100 %** |
+| | identical | 47.0 % | 32.6 % | 20.4 % | **0.0 %** | **100 %** |
+
+An answer is the most likely floor when it leads the next by 0.05 in
+probability; "confidently wrong" is a wrong floor above 0.9, which a robot
+would act on; "right once decidable" counts from the second lift ride, when
+the height changes alone fix the floor (+3 m then -6 m can only be 1 -> 2 -> 0).
+
+- On **distinct** floors, appearance alone gets most of the way (83 %) but is
+  confidently wrong 10 % of the time (a corridor stretch of one floor looks
+  like another's). Adding the lift height changes brings it to 92 % and 100 %
+  once the rides decide.
+- On **identical** floors, appearance cannot know, and it is right about as
+  often as chance. mfslam is not better than chance *before* the floor can be
+  known (its "wrong" answers are weak leanings, never above 0.9), but it is
+  **never confidently wrong**, and it is right 100 % of the time from the
+  moment the height history decides it.
+- The 3.2 % confidently wrong on distinct floors is latency: right after
+  arriving on a floor, the lift ride is confirmed only once the height has
+  settled (a few seconds), and until then the belief stays on the old floor.
+
+## 4. Gazebo: slam_toolbox and RTAB-Map
+
+The `Benchmark` workflow runs mfslam, slam_toolbox (online async, settings
+matched to mfslam's: 5 cm cells, 12 m range, keyframes every 0.3 m / 0.2 rad)
+and RTAB-Map (2D LiDAR mode, ICP registration, 3-DoF) on the full Gazebo tour
+(floors 0 -> 1 -> 2 -> 0). The comparison table is written by
+`eval/compare.py` into the workflow's summary and its `benchmark` artifact.
+
+Pending: the first full run on the current version (grid prior, RTAB-Map)
+was still going when this was written.
+
+## 5. StrataSLAM
+
+StrataSLAM [EasyNavigation 2026] is the closest related system: multi-floor
+SLAM for ROS 2 Jazzy, with stairs, lifts, ramps and identical floors, and an
+offline fusion step that places the floors relative to each other in a
+gravity-aligned 4-DoF frame. We did not run it, for one reason: **it needs a
+3D LiDAR or an RGB-D camera** (its robot profiles take point clouds, e.g.
+`/points`), and the robot here has a 2D LiDAR, as in the project's target
+hardware. Feeding it a single-ring cloud made from the 2D scan would run it
+outside its design, and the result would say nothing about either system.
+
+What a fair comparison would take:
+
+1. A 3D LiDAR (e.g. 16 rings, gpu_lidar) or a depth camera on the Gazebo
+   robot, bridged as `sensor_msgs/PointCloud2`, while mfslam keeps using one
+   ring of it as its 2D scan.
+2. A benchmark job that builds StrataSLAM from source (GTSAM, Eigen, OpenCV,
+   small_gicp, which the build downloads) and runs its `ground_lidar` profile
+   on the same tour; its trajectory and floor labels exported to TUM and
+   `floors.csv`, its maps sliced into 2D occupancy grids for the map score.
+3. Report it as what it is: a richer sensor against a 2D LiDAR, offline floor
+   fusion against online.
+
+The design difference worth stating in the paper: StrataSLAM fuses the floors
+**offline**, after mapping; mfslam keeps one 4-DoF pose graph for the whole
+building and fuses floors **online**, at the moment the robot comes back to a
+floor (relocalisation or appearance), so the maps are consistent while the
+robot is still driving, with a 2D LiDAR and a barometer.
+
+## Demo
+
+`docs/media/floor_change_demo.mp4` (45 s, 10x): the run as mfslam saw it,
+online: the current floor's map growing, the three floor maps, the estimated
+height and each floor change as it is detected
+(`scripts/render_demo.py`).
+
+## Limits
+
+- Simulation only, one building layout, a perfect lift, flat floors, a level
+  LiDAR, no people or doors.
+- The floor-unaware baselines fail mostly for the reason they are not built
+  for this case; the comparison shows that floor awareness is needed, not
+  that mfslam's scan matching is better.
+- KISS-ICP is a 3D method used on 2D data; StrataSLAM was not run (section 5).
+
+## Reproduce
+
+```bash
+cmake -S core -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+pip install kiss-icp                                   # optional
+eval/sim_benchmark.py --out sim_benchmark              # section 1 (seeds 1-5)
+eval/sim_benchmark.py --out sim_benchmark_identical --identical --seeds 1 2 3 --systems odometry slam2d mfslam
+eval/floor_id_benchmark.py --out floor_id              # section 3
+mfslam_run_sim run 1 --save-scans && scripts/render_demo.py run demo.mp4
+# section 4: Actions -> Benchmark -> Run workflow (route full)
+```
+
+## References
+
+- I. Vizzo et al., "KISS-ICP: In Defense of Point-to-Point ICP", RA-L 2023.
+- S. Macenski, I. Jambrecic, "SLAM Toolbox: SLAM for the dynamic world", JOSS 2021.
+- M. Labbé, F. Michaud, "RTAB-Map as an open-source lidar and visual SLAM library for large-scale and long-term online operation", JFR 2019.
+- EasyNavigation, StrataSLAM, https://github.com/EasyNavigation/StrataSLAM, 2026.
+- G. Kim, A. Kim, "Scan Context", IROS 2018.

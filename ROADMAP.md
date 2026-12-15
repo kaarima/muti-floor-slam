@@ -29,7 +29,14 @@ Work top to bottom. Each item should end with code that builds and tests that pa
 - [x] Launch files, parameters, RViz config
 - [x] Gazebo multi-floor building world + robot with 2D LiDAR and IMU
 
-## M5 – Evaluation
+## M5 – Evaluation (simulation only)
 - [x] Evaluation scripts (ATE/RPE, map quality)
-- [ ] Baselines: KISS-ICP, slam_toolbox, RTAB-Map, StrataSLAM
-- [ ] Real robot test in an INSAT building
+- [x] Fix the floor 1 map (heading inherited from the lift ride): building-grid heading prior
+- [x] Baselines in the core simulator: wheel odometry, KISS-ICP, floor-unaware 2D SLAM, mfslam ablations (5 seeds)
+- [ ] Baselines in Gazebo: slam_toolbox, RTAB-Map (`Benchmark` workflow)
+- [ ] StrataSLAM: not run, needs a 3D LiDAR or RGB-D camera; what it would take is in `docs/results.md`
+- [x] Identical floors: floor identification of a kidnapped robot, ours vs appearance-only
+- [x] Open benchmark: sequences, ground truth and scoring in `open_benchmark/`
+- [x] Demo video of a live floor change (`docs/media/floor_change_demo.mp4`)
+- [x] Results write-up for the paper (`docs/results.md`)
+- [ ] ~~Real robot test in an INSAT building~~ dropped: the project is evaluated in simulation only (decided 2026-12-15)

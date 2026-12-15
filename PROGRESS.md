@@ -2,6 +2,21 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-15 (part 2)
+- Decision: the project is evaluated in simulation only; the real-robot test is dropped (ROADMAP M5).
+- Done: floor 1 map fixed, M5 baselines in simulation, identical floors, open benchmark, demo video, results write-up.
+  - Floor 1 "corridor drift" was a heading error inherited from the lift ride (+0.17 deg), a rotation of the whole floor. Fix: building-grid heading prior (`manhattan.cpp`, `Heading` edge type), grid direction frozen from the first 30 keyframes' online estimates. Seed 1: floor 1 F1 0.888 -> 0.964, ATE 0.058 -> 0.051 m. CI map threshold 0.85 -> 0.93.
+  - Core-simulator baselines (`eval/sim_benchmark.py`, 5 seeds, medians): mfslam ATE xy 0.016 m, every map 0.958+; wheel odometry 4.2 m; KISS-ICP 5.9 m (worst 294 m); floor-unaware 2D SLAM 8.7 m. Ablation: without the grid prior worst map 0.799, without loop closure ATE 0.029 m.
+  - Identical floors (`--identical`): mapping is unchanged (ATE 0.014 m, F1 0.967). Kidnapped robot (`mfslam_floor_id_sim`, `eval/floor_id_benchmark.py`): appearance alone near chance and never resolves; mfslam is never confidently wrong and is right 100 % from the second lift ride (when +3 m then -6 m fixes the floor). Distinct floors: 92 % right overall vs 83 % for appearance alone (which is confidently wrong 10 % of the time).
+  - `open_benchmark/`: dataset export (scans, odometry, barometer, ground truth, floor truth, walls), `score.py` for any system, README with the Gazebo route and fairness rules.
+  - Demo: `scripts/render_demo.py`, `docs/media/floor_change_demo.mp4` (online map, floor and height, 10x).
+  - Gazebo benchmark: RTAB-Map (2D LiDAR mode) added next to slam_toolbox. Its first full run on this version was still going at the time of this entry.
+  - Write-up: `docs/results.md`, with the honest reading: the big gaps come from floor-unaware baselines.
+- Not done: StrataSLAM. It needs a 3D LiDAR or RGB-D camera; the robot has a 2D LiDAR. The steps to compare fairly are in `docs/results.md` (3D LiDAR on the Gazebo robot, StrataSLAM built in a benchmark job).
+- Found: KISS-ICP gives a different result every run with several threads; the baseline runs single-threaded.
+- Untested here: everything under `ros2/`, including the RTAB-Map launch (CI only).
+- Next: StrataSLAM comparison with a 3D LiDAR on the Gazebo robot, if wanted; paper figures from the benchmark outputs.
+
 ## 2026-12-15
 - Done: M5 item 1, evaluation scripts, with the map quality metric.
   - `eval/mfslam_eval/map_quality.py` + `eval/map_quality.py`: compares a saved map (YAML + PGM) with the true walls (segments, with thickness). Precision (occupied cells on a wall), recall (observed walls present in the map), completeness, F1 as the map score, mean/RMS cell error. The map goes into the world frame with the ATE's 4-DoF alignment (new `trajectory.alignment()`). `--building-floor K` takes the Gazebo building's walls.

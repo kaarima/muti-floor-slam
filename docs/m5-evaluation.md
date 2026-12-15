@@ -66,9 +66,24 @@ F1 0.941 (precision 0.999, recall 0.890), floor 1 F1 0.940 (precision 1.000,
 recall 0.887), mean cell error 1 cm; ATE 0.054 m (xy 0.032 m). The CI check
 requires F1 >= 0.85 on every floor, the core simulator check too.
 
-Floor 1's low precision in the core simulator is the corridor drift known since M3 (part 6 of
-PROGRESS): the robot drives the 27 m corridor once to x = 25 and back, and the
-north corridor wall (y = 8) east of x = 15 sits 0.1-0.2 m too far north, so it
-is drawn twice. The trajectory ATE (3.5 cm in xy) barely shows it; the map
-score does. The fix is the corridor-aware keyframe edge information (ICP
-Hessian) still on the list.
+Floor 1's low precision in the core simulator was first taken for corridor
+drift. It is not: each floor reached by lift inherits a small heading error
+from the ride (floor 1 about +0.17 degrees, floor 2 about -0.14), a rigid
+rotation of the whole floor that puts walls far from the lift 0.1-0.2 m off
+and draws them twice. The trajectory ATE (3.5 cm in xy) barely shows it; the
+map score does.
+
+Fix (2026-12-15): a building-grid heading prior (`core/src/manhattan.cpp`,
+`MultiFloorSlam::addGridEdge`). Every keyframe's dominant wall direction
+(modulo 90 degrees, from PCA normals of straight patches) is estimated; the
+building's grid direction is fixed from the first 30 such keyframes'
+online estimates; later keyframes that agree with it within 2 degrees get a
+yaw-only `Heading` edge from node 0 (sigma from the estimate, Cauchy kernel).
+Fixing the direction from online estimates matters: recomputing it from the
+optimised yaws left a free rotation of the whole building (the graph's
+heading is only loosely held by odometry), which made things worse.
+
+After the fix, seed 1: F1 0.961 / 0.964 / 0.975 (floor 1: 0.888 -> 0.964), ATE
+0.051 m (xy 0.021 m). Five seeds: every map of every seed 0.958 or more (without
+the prior: worst 0.799). The CI threshold is now F1 >= 0.93 per floor.
+Baselines, identical floors and floor identification: `docs/results.md`.

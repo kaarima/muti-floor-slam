@@ -17,7 +17,9 @@ ROS 2 Jazzy on top.
 
 - `core/`: the C++ library, no ROS, just Eigen, with tests
 - `ros2/mfslam_ros`: ROS 2 Jazzy package (node, simulator node, launch files, RViz config)
-- `sim/`: Gazebo worlds with floors (later)
+- `sim/`: building layout and the Gazebo world generator
+- `eval/`: trajectory and map scoring, simulator benchmarks
+- `open_benchmark/`: the multi-floor benchmark for other systems (sequences, ground truth, scoring)
 - `docs/`: design notes
 - `scripts/`: helper scripts (`fetch_datasets.sh` gets the g2o benchmarks)
 
@@ -68,6 +70,10 @@ CI builds the package in the `ros:jazzy` container and runs the demo end to end.
 - works on a simulated building with three identical floors: right floor for every keyframe, no mix-ups, 3-5 cm error
 - floor identification (`mfslam::FloorIdentifier`): "which floor am I on?" for a kidnapped robot, from appearance + elevator/stairs height changes. On identical floors it stays honestly unsure until the height changes settle it
 - ~2-4 cm trajectory error on the synthetic office floor, with wheel odometry that drifts ~2 m
+- 3-floor simulated building, 5 seeds: 1.6 cm trajectory error, every floor map scores 0.96+ against the true walls, right floor 99.4 % of the time
+- kidnapped robot on identical floors: never confidently wrong, right as soon as the lift rides make it knowable
 - my solver hits the same optimum as an independent scipy solver on the standard g2o datasets
+
+results (simulation): [docs/results.md](docs/results.md), demo video: [docs/media/floor_change_demo.mp4](docs/media/floor_change_demo.mp4)
 
 roadmap: [ROADMAP.md](ROADMAP.md), progress: [PROGRESS.md](PROGRESS.md), design notes: [docs/](docs/).
