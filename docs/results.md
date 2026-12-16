@@ -1,4 +1,4 @@
-# Results (simulation)
+# Results (simulation and real data)
 
 This is the results section of the project, written to go into the paper.
 Everything here is simulation: the project is evaluated in a simulated
@@ -231,6 +231,45 @@ How to read this:
 - No map score: its maps are 3D point clouds, and slicing them into 2D grids
   to score against the walls is not done yet.
 
+## 6. Real data: MIT Stata Center (first log)
+
+Public data, no robot of ours: the MIT Stata Center dataset [Fallon et al.,
+IJRR 2013, CC BY 3.0], recorded on a PR2 in 2012. We use the base Hokuyo
+UTM-30LX (2D, 270 deg, 30 m, 40 Hz, kept at 10 Hz), the wheel odometry and the
+torso IMU. The ground truth (about 2 cm, from the floor plans) exists only for
+the parts of each log on the starting floor (floor 2), so position error is
+scored there; the floor sequence is checked against the log's description.
+
+The PR2 has no barometer. Its height signal is made from the torso IMU with
+the constraint a wheeled robot on flat floors gives: while the wheels turn,
+the vertical speed is zero. Height can change only while the wheels are still
+(standing, or riding the lift); within each standstill the vertical
+acceleration is integrated with zero velocity at both ends
+(`eval/real/stata_export.py`). This is not causal within a standstill: the
+height of a ride is known when the robot drives off the lift. A barometer
+would give it during the ride.
+
+`Real data` workflow (run 49785219890, commit ced68f2), log
+2012-01-27-07-37-01 (floors 2 -> 3 -> 2, 408 s, 100 m of path with ground
+truth):
+
+| system | ATE RMSE (m) | ATE max (m) | yaw RMSE (deg) | RPE (% of 1 m) | floor sequence |
+|---|---|---|---|---|---|
+| mfslam | **0.110** | **0.225** | **0.66** | **1.66** | 2 -> 3 -> 2, right |
+| mfslam, no building-grid prior | 0.110 | 0.225 | 0.66 | 1.66 | 2 -> 3 -> 2, right |
+| 2D SLAM, one map (mfslam's front end, floor-unaware) | 0.878 | 2.436 | 2.98 | 1.87 | none |
+| wheel odometry | 3.046 | 9.415 | 11.57 | 2.45 | none |
+
+The IMU height signal measured the rides as +5.20 m and -5.20 m, and mfslam
+found both floor changes (162.8-165.3 s and 289.8-292.3 s) and came back to
+its floor 2 map. The floor-unaware 2D SLAM keeps one map and loses 0.9 m.
+The grid prior changes nothing on this log (Stata's walls are not on one grid,
+so the prior found almost no aligned walls: 4 grid edges).
+
+Not done yet: the other Stata logs with lift rides (40-55 GB each; Google
+Drive refused the download, "too many users", on the first try), and
+slam_toolbox / RTAB-Map on this data (they need the log as a ROS 2 bag).
+
 ## Demo
 
 `docs/media/floor_change_demo.mp4` (45 s, 10x): the run as mfslam saw it,
@@ -271,3 +310,10 @@ scripts/demo3d/render.sh demo3d_out                    # the 3D video (Blender; 
 - M. Labbé, F. Michaud, "RTAB-Map as an open-source lidar and visual SLAM library for large-scale and long-term online operation", JFR 2019.
 - EasyNavigation, StrataSLAM, https://github.com/EasyNavigation/StrataSLAM, 2026.
 - G. Kim, A. Kim, "Scan Context", IROS 2018.
+- M. Fallon, H. Johannsson, M. Kaess, J. Leonard, "The MIT Stata Center dataset", IJRR 2013.
+- M. Fallon, H. Johannsson, J. Brookshire, S. Teller, J. Leonard, "Sensor fusion for flexible human-portable building-scale mapping", IROS 2012 (online multi-floor mapping with a 2D LIDAR, IMU and barometer; floor identity from the barometer).
+- M. Karg, K. Wurm, C. Stachniss, K. Dietmayer, W. Burgard, "Consistent mapping of multistory buildings by introducing global constraints to graph-based SLAM", ICRA 2010.
+- A. Özkil et al., "Mapping of multi-floor buildings: a barometric approach", 2011.
+- D. Jung, C. Kim, J. Cho, S. Kim, "MuNES: Multifloor navigation including elevators and stairs", arXiv 2402.04535, 2024.
+- H. Bavle et al., "S-Graphs 2.0", arXiv 2502.18044, 2025.
+- Y. Zhang, S. Schwertfeger, "Differential barometric altimetry for submeter vertical localization and floor recognition indoors", arXiv 2601.02184, 2026.

@@ -92,5 +92,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gazebo-run
-          path: gazebo_run
+          # the trajectory recorder may still be rewriting its maps (*.tmp, then renamed)
+          path: |
+            gazebo_run
+            !gazebo_run/**/*.tmp
           if-no-files-found: ignore

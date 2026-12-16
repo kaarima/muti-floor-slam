@@ -107,7 +107,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-${{ matrix.system }}-seed${{ matrix.seed }}
-          path: benchmark
+          path: |
+            benchmark
+            !benchmark/**/*.tmp
           if-no-files-found: ignore
 
   compare:
