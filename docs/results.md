@@ -1,8 +1,8 @@
 # Results (simulation and real data)
 
 This is the results section of the project, written to go into the paper.
-Everything here is simulation: the project is evaluated in a simulated
-building only, there is no real-robot test. Every number can be reproduced
+Sections 1-5 and 7 are simulation; section 6 runs on one real multi-floor
+log (MIT Stata Center). There is no test on our own robot. Every number can be reproduced
 with the commands at the end; the benchmark itself is in `open_benchmark/`.
 
 ## Setup
@@ -154,12 +154,13 @@ deviation over the 5 runs (`eval/aggregate_runs.py`):
 | mfslam | **0.030 ± 0.004** | **0.091 ± 0.025** | **0.43 ± 0.30** | **1.49 ± 0.17** | **99.5 ± 0.1 %** (0-1-2-0 in all 5) | **0.970 ± 0.001** (one map per floor) |
 | slam_toolbox | 0.051 ± 0.003 | 0.209 ± 0.030 | 2.77 ± 0.02 | 2.91 ± 0.05 | none | 0.956 ± 0.004 (one map for all floors) |
 | RTAB-Map | 0.91 ± 0.53 | 1.68 ± 0.79 | 5.7 ± 2.5 | 2.98 ± 0.40 | none | 0.39 ± 0.17 (one map for all floors) |
-| StrataSLAM (3D LiDAR, section 5) | 0.28 ± 0.09 | 0.63 ± 0.08 | 0.60 ± 0.17 | 4.14 ± 0.62 | 55 ± 17 % | not scored |
+| StrataSLAM (3D LiDAR, section 5) | 0.31 ± 0.08 | 0.69 ± 0.16 | 0.67 ± 0.24 | 4.11 ± 0.87 | 87.5 ± 10.4 % (0-1-2-0 in 4 of 5) | 0.70 ± 0.10 (one map per floor) |
 | wheel odometry | 5.98 | 9.24 | 10.6 | | none | |
 
 Per run, ATE RMSE (m): mfslam 0.025, 0.032, 0.034, 0.031, 0.026;
 slam_toolbox 0.051, 0.047, 0.051, 0.051, 0.055; RTAB-Map 1.495, 1.348, 0.615,
-0.217, 0.884; StrataSLAM 0.360, 0.195, 0.259, 0.374, 0.196.
+0.217, 0.884; StrataSLAM 0.354, 0.369, 0.383, 0.279, 0.184 (its own 5 runs,
+Benchmark workflow run 49875618540, commit 17e937d, scored as section 5 says).
 
 ATE after 4-DoF alignment, x-y-yaw only. mfslam's map score is the mean over
 its three floor maps (precision 1.000); the 2D baselines
@@ -194,42 +195,69 @@ and identical floors, and an offline step (`strataslam fuse`) that places the
 floors relative to each other. It cannot take a 2D scan, so the Gazebo robot
 got an optional 16-ring 3D LiDAR (`lidar3d:=true`: 900 x 16 points at 10 Hz,
 +-15 deg, 30 m, 2 cm noise, cloud on `/points`). The `Benchmark` workflow builds
-StrataSLAM from its repository (commit 5f38b3c) and runs it on the same full
+StrataSLAM from its repository (commit e503f67 for the runs below) and runs it on the same full
 tour, with its `ground_lidar` profile plus the inputs mfslam gets: the wheel
 odometry as a prior and the barometer. Nothing else was tuned. Its pose comes
 from `/strataslam/odometry` and its floor from `/strataslam/floor_state`.
 
-Full tour, one run (Benchmark workflow run 49602347457, commit 7947a92):
+Full tour, 5 runs (seeds 1-5; Benchmark workflow run 49875618540, commit
+17e937d). Per run:
 
-| system | sensors | ATE RMSE (m) | ATE max (m) | yaw RMSE (deg) | RPE (% of 1 m) | floor labels |
+| seed | ATE RMSE (m) | ATE max (m) | floor labels | its sequence | after its own join | map score (F1), floors 0 / 1 / 2 |
 |---|---|---|---|---|---|---|
-| mfslam | 2D LiDAR, wheels, barometer | **0.026** | **0.108** | **0.27** | **1.51** | **99.4 %** (0-1-2-0) |
-| StrataSLAM | 3D LiDAR, wheels, barometer | 0.163 | 0.367 | 0.47 | 3.30 | 69.1 % (0-1-2-**3**) |
+| 1 | 0.354 | 0.867 | 89.2 % | 0-1-2-0 | 89.2 % | 0.924 / 0.757 / 0.613 |
+| 2 | 0.369 | 0.604 | 96.1 % | 0-1-2-0 | 96.1 % | 0.558 / 0.673 / 0.445 |
+| 3 | 0.383 | 0.769 | 97.8 % | 0-1-2-0 | 97.8 % | 0.771 / 0.692 / 0.676 |
+| 4 | 0.279 | 0.759 | 72.7 % | 0-1-2-**3** | 90.6 % | 0.650 / 0.952 / 0.825 |
+| 5 | 0.184 | 0.460 | 81.9 % | 0-1-2-0 | 81.9 % | 0.671 / 0.762 / 0.591 |
+| mean ± sd | 0.31 ± 0.08 | 0.69 ± 0.16 | 87.5 ± 10.4 % | right in 4 of 5 | 91.1 ± 6.3 % | 0.70 ± 0.10 |
 
-What happened at the floors: StrataSLAM found the rides up (floors 0, 1, 2
-right). On the ride down it measured the height change well (-5.93 m for the
-true -6 m), but then placed the robot 1.12 m below floor 0, decided it was "a
-new level", and labelled it floor 3 for the rest of the tour. Its log flagged
-the mistake itself: "floors 0 and 3 could be the same level: compatible
-structure (score 0.98), heights 1.12 m apart (a candidate, not applied:
-confirm with `strataslam fuse --same-level 0,3`)". That is its design:
-floors that come back are joined offline, after the run, while mfslam joins
-them online, when the robot gets back to the floor, so the floor label and
-the floor's map are right while it is still driving.
+mfslam on the same tour (section 4): 0.030 ± 0.004 m, 99.5 ± 0.1 % labels,
+0-1-2-0 in 5 of 5, map score 0.970 ± 0.001.
 
-How to read this:
+How StrataSLAM is scored, to be fair to its design:
 
-- Default settings: StrataSLAM was not tuned for this simulator,
-  and the numbers say how it does out of the box on this tour, not how well
-  it can do. Over 5 runs (section 4 table) its ATE is 0.28 ± 0.09 m and its
-  floor labels 55 ± 17 %: in every run the ride down ended on a "new level"
-  (labelled -1 or 3) instead of floor 0, the same mistake as in the run above.
-- The richer sensor did not help here. Our reading of why (not tested): the simulated building is made of
-  vertical walls on flat floors, the case a 2D LiDAR handles well; the extra
-  rings mostly see the same walls. A real building (stairs, clutter, uneven
-  floors) would favour the 3D LiDAR.
-- No map score: its maps are 3D point clouds, and slicing them into 2D grids
-  to score against the walls is not done yet.
+- **Floor labels.** Between floors its floor state is -1 ("not on a known
+  floor yet"); it also goes to -1 for about 30 s at a time on flat floors
+  while it checks whether it is somewhere new. Counting -1 as a wrong label
+  gives 62 ± 16 % (the "55 ± 17 %" we reported before). Here a -1 keeps the
+  last floor it was sure of, as mfslam keeps its floor during a ride, so
+  the score counts only real floor mistakes.
+- **Its own join.** It joins floors that come back offline, not online
+  (`strataslam fuse --same-level A,B`), and its log names the pairs it would
+  join ("floors 0 and 3 could be the same level ... a candidate, not
+  applied"). "After its own join" applies its best candidate per floor to the
+  labels, as if the fuse step had run. Only seed 4 needed it (its floor 3 is
+  floor 0).
+- **Maps.** Its maps are 3D clouds, one per floor, each in that floor's own
+  frame. Each cloud is placed by the floor's saved placement, cut to the
+  0.2-1.5 m band above the floor under the nearest keyframe, drawn as a 5 cm
+  grid and scored like mfslam's maps, against the walls and furniture of that
+  floor (`eval/baselines/strataslam_post.py`). The placed keyframes sit
+  2-12 cm (median) from its published trajectory in every run, so the clouds
+  and the trajectory share a frame.
+- **Runs differ.** Its ATE moves between repeats of the same 5 seeds: three
+  earlier 5-run sets gave means of 0.28, 0.32 and 0.30 m. Its floor labels
+  (kept floor) were 87.9 ± 12.0 % and 93.0 ± 8.3 % in the two that used this
+  scoring.
+
+What this shows:
+
+- With fair scoring StrataSLAM gets the floors right most of the time: the
+  ride down rejoined floor 0 online in 4 of 5 runs (in the first run we
+  reported, it did not). Its labels are lower than mfslam's because it
+  switches to a floor later after each ride and, in seed 4, opened a new
+  level that only its offline join fixes.
+- Its maps score 0.70 ± 0.10 against mfslam's 0.97. Two things lower them:
+  its trajectory error (0.31 m against 0.03 m) blurs the walls past the
+  0.1 m tolerance, and floor 0 holds two visits (start and end of the tour)
+  that do not line up exactly (seed 2: 0.56).
+- Default settings: StrataSLAM was not tuned for this simulator, and the
+  numbers say how it does out of the box on this tour, not how well it can
+  do. The richer sensor did not help here. Our reading of why (not tested):
+  the simulated building is made of vertical walls on flat floors, the case a
+  2D LiDAR handles well; the extra rings mostly see the same walls. A real
+  building (stairs, clutter, uneven floors) would favour the 3D LiDAR.
 
 ## 6. Real data: MIT Stata Center (first log)
 
@@ -338,7 +366,7 @@ the robot and its LiDAR, the maps growing, with an overlay) is made by
 - The floor-unaware baselines fail mostly for the reason they are not built
   for this case; the comparison shows that floor awareness is needed, not
   that mfslam's scan matching is better.
-- KISS-ICP is a 3D method used on 2D data; StrataSLAM ran once with its default settings (section 5).
+- KISS-ICP is a 3D method used on 2D data; StrataSLAM ran with its default settings, no tuning (section 5).
 
 ## Reproduce
 

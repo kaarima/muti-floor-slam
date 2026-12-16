@@ -46,5 +46,5 @@ Work top to bottom. Each item should end with code that builds and tests that pa
 - [x] Repeat the Gazebo tour over 5 seeds per system, mean ± spread (`docs/results.md` section 4)
 - [ ] Public real multi-floor data: MIT Stata Center logs (PR2, 2D base laser, lift rides; `eval/real/`, `Real data` workflow). First log done (`docs/results.md` section 6); the large logs wait on Google Drive
 - [x] Second building with stairs (core simulator; `docs/results.md` section 7)
-- [ ] StrataSLAM set up fairly, its maps scored
+- [x] StrataSLAM set up fairly, its maps scored (`docs/results.md` section 5)
 - [ ] Paper draft and venue list

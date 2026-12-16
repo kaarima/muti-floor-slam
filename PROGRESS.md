@@ -9,7 +9,9 @@ Newest entry first. Each entry: what was done, decisions, what's next.
 - Found: the floor tracker's slope summed t^2 on absolute stamps; with Unix time (~1.3e9 s) it lost all precision and never saw a floor change on logged data (the simulators start at t = 0). Fixed (times relative to the newest sample), with a test.
 - Done: Stata log 1 with the fix (Real data run 49785219890): mfslam ATE 0.110 m, floors 2-3-2 right; floor-unaware 2D SLAM 0.878 m, odometry 3.046 m (`docs/results.md` section 6). The two large logs failed on the Google Drive download quota.
 - Done: second building with a switchback stair (`mfslam_run_sim --stairs`, `eval/sim_benchmark.py --stairs`; `docs/results.md` section 7). Landings were taken for floors (7 floors); fixed with `landing_time` (15 s level before a stairs transition closes), with a test. 5 seeds: floor sequence right on all, labels 87.5 % online (98.3 % at refined arrival times), ATE 0.050 m; floor-unaware 2D SLAM 0.031 m here (stairwell walls stay in view, floors share a layout).
-- Next: the large Stata logs when Drive allows, StrataSLAM fair setup and map score, cross-floor alignment, draft.
+- Done: StrataSLAM scored fairly (`eval/baselines/strataslam_post.py`; Benchmark run 49875618540). Its -1 floor state (between floors, and ~30 s checks on flat floors) keeps the last floor; its own same-level candidates applied as its offline join; its floor clouds placed by each floor's saved placement (they are kept in each floor's own frame), cut to the 0.2-1.5 m band and scored like mfslam's maps. 5 runs: ATE 0.31 ± 0.08 m, labels 87.5 ± 10.4 % (91.1 ± 6.3 % after its join), sequence right online in 4 of 5, map score 0.70 ± 0.10 (mfslam 0.97).
+- Found: our earlier "every run ended on a new level" for StrataSLAM was wrong; counting its -1 state as a wrong floor made its labels look worse (55 %) than its floor mistakes.
+- Next: the large Stata logs when Drive allows, cross-floor alignment, paper draft.
 
 ## 2026-12-15 (part 3)
 - Done: Gazebo baselines, StrataSLAM, 3D video setup (ROADMAP M5).
