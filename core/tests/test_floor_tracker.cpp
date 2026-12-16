@@ -117,6 +117,30 @@ void testIrregularHeightsAndBasement() {
   }
 }
 
+void testUnixTimestamps() {
+  // Logged robot data carries Unix time stamps (~1.3e9 s). The tour must give
+  // the same events as with times starting at zero.
+  ScenarioBuilder b(Pose4D(0, 0, 0, 0));
+  b.wait(10).elevator(4.5).wait(10).drive({8, 0}).wait(5).elevator(-4.5).wait(10);
+  BarometerConfig baro;
+  baro.seed = 3;
+  const std::vector<double> alt = simulateBarometer(b.samples(), baro);
+  for (double offset : {0.0, 1327678621.0}) {
+    FloorTracker tracker;
+    std::vector<FloorEvent> ev;
+    for (std::size_t i = 0; i < b.samples().size(); ++i) {
+      const auto& s = b.samples()[i];
+      if (auto e = tracker.update(s.t + offset, alt[i], Point2(s.pose.x(), s.pose.y()))) ev.push_back(*e);
+    }
+    std::cout << "time offset " << offset << ": " << ev.size() << " events\n";
+    CHECK(ev.size() == 2);
+    if (ev.size() == 2) {
+      CHECK(ev[0].to_floor == 1 && ev[1].to_floor == 0);
+      CHECK(std::abs(ev[0].dz - 4.5) < 0.3 && std::abs(ev[1].dz + 4.5) < 0.3);
+    }
+  }
+}
+
 void testBarometricAltitude() {
   CHECK_NEAR(barometricAltitude(101325.0), 0.0, 1e-9);
   // Near sea level ~12 Pa per metre: one 3 m floor is ~36 Pa.
@@ -133,6 +157,7 @@ void testBarometricAltitude() {
 
 int main() {
   testBarometricAltitude();
+  testUnixTimestamps();
   testBuildingTour();
   testEventTiming();
   testNoFalseAlarms();

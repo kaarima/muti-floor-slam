@@ -13,14 +13,19 @@ double barometricAltitude(double pressure_pa, double reference_pa) {
 FloorTracker::FloorTracker(const FloorTrackerParams& p) : p_(p) { levels_.push_back({0, 0.0, 1}); }
 
 double FloorTracker::slope(double t_from) const {
-  // Least-squares slope of z(t) over samples with t >= t_from.
+  // Least-squares slope of z(t) over samples with t >= t_from. Times are
+  // taken relative to the newest sample: with absolute stamps (Unix time,
+  // ~1.3e9 s) the sums of t^2 lose every digit the slope needs.
+  if (buf_.empty()) return 0.0;
+  const double t_ref = buf_.back().t;
   double st = 0, sz = 0, stt = 0, stz = 0;
   int n = 0;
   for (auto it = buf_.rbegin(); it != buf_.rend() && it->t >= t_from; ++it) {
-    st += it->t;
+    const double t = it->t - t_ref;
+    st += t;
     sz += it->z;
-    stt += it->t * it->t;
-    stz += it->t * it->z;
+    stt += t * t;
+    stz += t * it->z;
     ++n;
   }
   if (n < 3) return 0.0;

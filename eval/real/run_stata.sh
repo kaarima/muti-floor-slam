@@ -47,12 +47,28 @@ ev() {  # system dir: planar ATE/RPE (+ floor labels when floors.csv exists) aga
   python3 "$root/eval/evaluate.py" "$d/estimate.tum" "$out/data/ground_truth.tum" --planar "${fl[@]}" \
     --json "$d/planar.json" --max-dt 0.02 || true
 }
+floorseq() {  # system dir: visited floor sequence vs the log's (both in order of first visit)
+  python3 - "$1/floors.csv" "$(field "d['floors']")" <<'PY' || true
+import ast, sys
+seq = []
+for line in open(sys.argv[1]):
+    parts = line.split()
+    if len(parts) >= 2 and (not seq or seq[-1] != parts[1]):
+        seq.append(parts[1])
+def canon(s):
+    ids = {}
+    return [ids.setdefault(x, len(ids)) for x in s]
+want = ast.literal_eval(sys.argv[2])
+got, exp = canon(seq), canon(want)
+print(f'floor sequence {got}, log {exp} (floors {want}): ' + ('match' if got == exp else 'MISMATCH'))
+PY
+}
 echo "== wheel odometry"
 mkdir -p "$out/odometry" && cp "$out/data/odometry.tum" "$out/odometry/estimate.tum" && ev "$out/odometry"
 echo "== 2D SLAM, single map"
 "$root/build/mfslam_run_dataset" "$out/data" "$out/slam2d" --slam2d && ev "$out/slam2d"
 echo "== mfslam"
-"$root/build/mfslam_run_dataset" "$out/data" "$out/mfslam" --altitude altitude_imu.txt && ev "$out/mfslam"
+"$root/build/mfslam_run_dataset" "$out/data" "$out/mfslam" --altitude altitude_imu.txt && ev "$out/mfslam" && floorseq "$out/mfslam"
 echo "== mfslam without the building-grid heading prior"
 "$root/build/mfslam_run_dataset" "$out/data" "$out/mfslam_no_grid" --altitude altitude_imu.txt --no-grid \
-  && ev "$out/mfslam_no_grid"
+  && ev "$out/mfslam_no_grid" && floorseq "$out/mfslam_no_grid"
