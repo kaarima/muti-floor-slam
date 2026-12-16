@@ -21,14 +21,22 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mfslam_eval.trajectory import ate, error_timeline, floor_accuracy, load_tum, planar, rpe  # noqa: E402
 
 
-def load_floors(path):
+def load_floors(path, ignore=(), same=None):
+    """(t, floor) per line. Floors in `ignore` are a system's "no floor now"
+    value (StrataSLAM's -1 between floors): the last floor is kept, as mfslam
+    keeps its floor until a change is confirmed. `same` maps a floor id to the
+    id it is joined with (a system's own same-level decision made offline)."""
+    same = same or {}
     events = []
     with open(path) as f:
         for line in f:
             line = line.strip()
             if line and not line.startswith('#'):
                 t, floor = line.split()[:2]
-                events.append((float(t), int(floor)))
+                floor = int(floor)
+                if floor in ignore and events:
+                    continue
+                events.append((float(t), same.get(floor, floor)))
     return events
 
 
@@ -45,6 +53,10 @@ def main():
     ap.add_argument('--rpe-delta', type=float, default=1.0, help='m of path per RPE segment')
     ap.add_argument('--max-ate', type=float)
     ap.add_argument('--min-floor-accuracy', type=float)
+    ap.add_argument('--ignore-floor', type=int, action='append', default=[],
+                    help='floor value meaning "between floors": the last floor is kept (repeatable)')
+    ap.add_argument('--same-floor', action='append', default=[], metavar='A,B',
+                    help='floor B is floor A (an offline same-level join; repeatable)')
     ap.add_argument('--expect-floors', help='expected sequence of floors, e.g. 0,1,0')
     ap.add_argument('--planar', action='store_true',
                     help='compare x, y, yaw only (2D SLAM without z, e.g. slam_toolbox)')
@@ -86,7 +98,8 @@ def main():
             heights = [z0 + float(h) for h in args.floor_heights.split(',')]
         else:
             heights = [z0 + k * args.floor_height for k in range(args.num_floors)]
-        f = floor_accuracy(load_floors(args.floors), gt_full, heights)
+        same = {int(b): int(a) for a, b in (x.split(',') for x in args.same_floor)}
+        f = floor_accuracy(load_floors(args.floors, set(args.ignore_floor), same), gt_full, heights)
         res['floors'] = f.__dict__
         print(f'floor labels correct {100 * f.accuracy:.1f} % of {f.samples} on-floor samples, '
               f'estimated sequence {f.sequence}')

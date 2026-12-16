@@ -23,8 +23,26 @@ for system in "${systems[@]}"; do
   if "$here/run_tour.sh" "$system" "$route" "$out/$system" 2400; then
     floors=()
     # Floor labels: mfslam's own, and StrataSLAM's floor state when it gave one.
+    # StrataSLAM's state is -1 between floors (and while it checks a height
+    # change on a flat floor); its last floor is kept then, as mfslam keeps
+    # its floor until a change is confirmed.
     [ "$system" = mfslam ] || { [ "$system" = strataslam ] && [ -s "$out/$system/floors.csv" ]; } \
       && floors=(--floors "$out/$system/floors.csv" --num-floors 3)
+    if [ "$system" = strataslam ]; then
+      [ ${#floors[@]} -gt 0 ] && floors+=(--ignore-floor -1)
+      # Its same-level candidates and its 3D maps cut to 2D grids, scored.
+      python3 "$evaldir/baselines/strataslam_post.py" "$out/$system" || true
+      if [ ${#floors[@]} -gt 0 ]; then
+        echo "---- [strataslam] floor labels as recorded (-1 counted as a label):"
+        python3 "$evaldir/evaluate.py" "$out/$system/estimate.tum" "$out/$system/ground_truth.tum" --planar \
+          --floors "$out/$system/floors.csv" --num-floors 3 --json "$out/$system/planar_raw.json" | grep "floor labels"
+        same=()
+        [ -f "$out/$system/same_level.txt" ] && while read -r pair _; do same+=(--same-floor "$pair"); done < "$out/$system/same_level.txt"
+        echo "---- [strataslam] floor labels after its own same-level candidates (offline fuse):"
+        python3 "$evaldir/evaluate.py" "$out/$system/estimate.tum" "$out/$system/ground_truth.tum" --planar \
+          "${floors[@]}" "${same[@]}" --json "$out/$system/planar_fused.json" | grep "floor labels"
+      fi
+    fi
     # Same 2D comparison for everyone, plus the full 4-DoF one for mfslam.
     python3 "$evaldir/evaluate.py" "$out/$system/estimate.tum" "$out/$system/ground_truth.tum" --planar \
       "${floors[@]}" --json "$out/$system/planar.json"
