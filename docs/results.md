@@ -270,6 +270,56 @@ Not done yet: the other Stata logs with lift rides (40-55 GB each; Google
 Drive refused the download, "too many users", on the first try), and
 slam_toolbox / RTAB-Map on this data (they need the log as a ROS 2 bag).
 
+## 7. Second building: a switchback stair (core simulator, 5 seeds)
+
+A different building (`mfslam_run_sim --stairs`): 4 floors of uneven height
+(a 4.2 m lobby, then 3.2 m), the office layout with different furniture per
+floor, and an enclosed switchback stairwell: two half flights per floor with
+a 3.5 m landing between them. The tour climbs 0 -> 1 -> 2 -> 3 one floor at a
+time, walks each floor, then goes down 3 -> 1 in one go (past the floor 2
+landing) and 1 -> 0. The stairs are kinematic (the sensor stays level, as on a
+carried or legged platform), and the barometer has the same noise as in
+section 1.
+
+First run: every landing became a floor (7 floors, 31 % of floor labels
+right). A landing is level for about 12 s while the robot walks across it,
+and each half flight (1.6-2.1 m) is above the 1.5 m floor-change threshold.
+Fix (`FloorTracker`, `landing_time`): a transition with planar motion while
+the height changed (stairs) must stay level for 15 s before it closes; lift
+rides keep the 2 s settle. A test with the same landings
+(`testSwitchbackLandings`) fails without it. The sections above are
+unchanged by it (no planar motion in a lift).
+
+`eval/sim_benchmark.py --stairs`, seeds 1-5:
+
+| system | ATE xy RMSE (m) | worst seed (m) | yaw RMSE (deg) | RPE (% of 1 m) | floor labels | map score F1 | worst map |
+|---|---|---|---|---|---|---|---|
+| Wheel odometry | 9.334 | 9.340 | 60.28 | 2.07 | n/a | 0.063 | 0.059 |
+| 2D SLAM, one map (floor-unaware) | **0.031** | **0.045** | **0.18** | **0.72** | n/a | **0.964** | **0.952** |
+| mfslam without loop closure | 0.060 | 0.150 | 0.38 | 0.80 | 87.5 % (98.3 %) | 0.918 | 0.533 |
+| mfslam without grid prior | 0.080 | 0.296 | 0.49 | 0.76 | 87.5 % (98.3 %) | 0.670 | 0.315 |
+| mfslam | 0.050 | 0.134 | 0.37 | 0.84 | 87.5 % (98.3 %) | 0.946 | 0.479 |
+
+Medians over seeds (floor labels: worst seed, online; in brackets, at the
+arrival times the tracker refines afterwards).
+
+- Floors: the visited sequence is right on all 5 seeds (0, 1, 2, 3, 1, 0).
+  Online labels lose the 15 s wait after each stair arrival (87.5 %); with the
+  refined arrival times they are 98.3 %.
+- Here the floor-unaware 2D SLAM tracks better than mfslam. Two reasons, both
+  from the building: the stairwell keeps walls in view the whole way (in
+  section 1 the closed lift hid them, and it lost 8.7 m), and all floors share
+  one layout, so matching floor 3 against floor 0's map works. Its single map
+  scores well against the walls of all floors for the same reason, though it
+  cannot say which floor the robot is on.
+- mfslam's floors are joined only through the stairwell ride, so each floor
+  sits 0.1-0.3 m off the others (per-floor offsets in y, seed 1). The map score
+  aligns the whole run at once, so an offset floor scores low (worst 0.479)
+  even when its map is sharp. Aligning floors with each other through walls
+  they share (the stairwell, the outer walls) is the missing piece.
+- The building-grid prior matters more here than in section 1 (worst seed
+  0.296 m without it, 0.134 m with it).
+
 ## Demo
 
 `docs/media/floor_change_demo.mp4` (45 s, 10x): the run as mfslam saw it,
@@ -283,8 +333,8 @@ the robot and its LiDAR, the maps growing, with an overlay) is made by
 
 ## Limits
 
-- Simulation only, one building layout, a perfect lift, flat floors, a level
-  LiDAR, no people or doors.
+- Mostly simulation (two building layouts, one real log), a perfect lift,
+  kinematic stairs, flat floors, a level LiDAR, no people or doors.
 - The floor-unaware baselines fail mostly for the reason they are not built
   for this case; the comparison shows that floor awareness is needed, not
   that mfslam's scan matching is better.
@@ -298,6 +348,7 @@ pip install kiss-icp                                   # optional
 eval/sim_benchmark.py --out sim_benchmark              # section 1 (seeds 1-5)
 eval/sim_benchmark.py --out sim_benchmark_identical --identical --seeds 1 2 3 --systems odometry slam2d mfslam
 eval/floor_id_benchmark.py --out floor_id              # section 3
+eval/sim_benchmark.py --out sim_benchmark_stairs --stairs --systems odometry slam2d mfslam_noloops mfslam_nogrid mfslam  # section 7
 mfslam_run_sim run 1 --save-scans && scripts/render_demo.py run demo.mp4
 # sections 4 and 5: Actions -> Benchmark -> Run workflow (route full; systems, e.g. ["mfslam","strataslam"])
 scripts/demo3d/render.sh demo3d_out                    # the 3D video (Blender; a GPU helps)

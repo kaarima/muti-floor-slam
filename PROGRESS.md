@@ -7,7 +7,9 @@ Newest entry first. Each entry: what was done, decisions, what's next.
 - Done: Gazebo tour over 5 seeds per system (`seed` launch argument, `seeds` workflow input, `eval/aggregate_runs.py`; Benchmark run 49779606895). ATE RMSE mean ± sd: mfslam 0.030 ± 0.004 m, slam_toolbox 0.051 ± 0.003, RTAB-Map 0.91 ± 0.53 (single run earlier: 0.200, its best case), StrataSLAM 0.28 ± 0.09 with floor labels 55 ± 17 %.
 - Done: real data pipeline for the MIT Stata Center logs (`eval/real/`, `core/tools/run_dataset.cpp`, `Real data` workflow). The PR2 has no barometer: height from the torso IMU with zero-velocity updates while the wheels are still. First log (2012-01-27-07-37-01, floors 2-3-2): the IMU height shows the lift rides (+5.19 m, -5.19 m).
 - Found: the floor tracker's slope summed t^2 on absolute stamps; with Unix time (~1.3e9 s) it lost all precision and never saw a floor change on logged data (the simulators start at t = 0). Fixed (times relative to the newest sample), with a test.
-- Next: Stata logs with the fix, more logs, stairs building, StrataSLAM fair setup, draft.
+- Done: Stata log 1 with the fix (Real data run 49785219890): mfslam ATE 0.110 m, floors 2-3-2 right; floor-unaware 2D SLAM 0.878 m, odometry 3.046 m (`docs/results.md` section 6). The two large logs failed on the Google Drive download quota.
+- Done: second building with a switchback stair (`mfslam_run_sim --stairs`, `eval/sim_benchmark.py --stairs`; `docs/results.md` section 7). Landings were taken for floors (7 floors); fixed with `landing_time` (15 s level before a stairs transition closes), with a test. 5 seeds: floor sequence right on all, labels 87.5 % online (98.3 % at refined arrival times), ATE 0.050 m; floor-unaware 2D SLAM 0.031 m here (stairwell walls stay in view, floors share a layout).
+- Next: the large Stata logs when Drive allows, StrataSLAM fair setup and map score, cross-floor alignment, draft.
 
 ## 2026-12-15 (part 3)
 - Done: Gazebo baselines, StrataSLAM, 3D video setup (ROADMAP M5).

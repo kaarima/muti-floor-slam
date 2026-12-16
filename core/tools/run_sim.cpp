@@ -2,7 +2,7 @@
 // writes everything the evaluation scripts need, so the whole pipeline
 // (SLAM -> eval/evaluate.py -> eval/map_quality.py) runs without ROS:
 //
-//   mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid] [--no-loops] [--slam2d] [--save-scans] [--identical]
+//   mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid] [--no-loops] [--slam2d] [--save-scans] [--identical] [--stairs]
 //
 // Variants for comparison:
 //   --no-grid     mfslam without the building grid heading prior
@@ -13,12 +13,15 @@
 //                 ranges...", one scan per line) and barometer.txt ("t altitude",
 //                 20 Hz) for external systems
 //   --identical   no per-floor furniture: three floors that look the same
+//   --stairs      the second building: 4 floors (4.2 m lobby, then 3.2 m)
+//                 joined by a switchback stairwell, no lift (sim_building.hpp)
 //
 //   OUTPUT_DIR/estimate.tum      online estimate after every scan (map frame)
 //   OUTPUT_DIR/ground_truth.tum  true pose at the same times (world frame)
 //   OUTPUT_DIR/odometry.tum      simulated wheel odometry
 //   OUTPUT_DIR/keyframes.tum     keyframe poses in the final optimised graph
 //   OUTPUT_DIR/floors.csv        "t floor" at the start and at every floor change
+//   OUTPUT_DIR/floors_refined.csv  the same at the refined arrival times
 //   OUTPUT_DIR/maps/floor_<id>.{pgm,yaml}  final map of every floor (map frame)
 //   OUTPUT_DIR/walls/floor_<k>.txt         true walls of world floor k
 //
@@ -46,7 +49,7 @@ using namespace mfslam::sim;
 
 int main(int argc, char** argv) {
   std::vector<std::string> args;
-  bool grid_prior = true, loops = true, slam2d = false, save_scans = false, identical = false;
+  bool grid_prior = true, loops = true, slam2d = false, save_scans = false, identical = false, stairs = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--no-grid")
@@ -57,13 +60,15 @@ int main(int argc, char** argv) {
       slam2d = true;
     else if (a == "--save-scans")
       save_scans = true;
+    else if (a == "--stairs")
+      stairs = true;
     else if (a == "--identical")
       identical = true;
     else
       args.push_back(a);
   }
   if (args.empty()) {
-    std::cerr << "usage: mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid] [--no-loops] [--slam2d] [--save-scans] [--identical]\n";
+    std::cerr << "usage: mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid] [--no-loops] [--slam2d] [--save-scans] [--identical] [--stairs]\n";
     return 2;
   }
   namespace fs = std::filesystem;
@@ -72,7 +77,11 @@ int main(int argc, char** argv) {
   fs::create_directories(out / "maps");
   fs::create_directories(out / "walls");
 
-  const MultiFloorWorld world = building(identical);
+  const MultiFloorWorld world = stairs ? stairsBuilding() : building(identical);
+  {
+    std::ofstream fh(out / "floor_heights.txt");
+    for (double h : world.floor_heights) fh << h << '\n';
+  }
   for (std::size_t k = 0; k < world.floors.size(); ++k) {
     std::ofstream f(out / "walls" / ("floor_" + std::to_string(k) + ".txt"));
     f << "# true walls of floor " << k << ": x0 y0 x1 y1 (m), world frame\n" << std::setprecision(10);
@@ -82,7 +91,7 @@ int main(int argc, char** argv) {
 
   // The route: a room and the corridor on floor 0, up to floor 1, up to
   // floor 2, back down to floor 0 (lift at the west end of the corridor).
-  const std::vector<TimedPose> truth = buildingTour();
+  const std::vector<TimedPose> truth = stairs ? stairsTour() : buildingTour();
   const auto odom = wheelOdometry(truth, seed);
   BarometerConfig baro;
   baro.seed = seed;
@@ -105,6 +114,7 @@ int main(int argc, char** argv) {
     baro_out.open(out / "barometer.txt");
   }
   int floor = slam.currentFloor();
+  const int first_floor = floor;
   floors << std::fixed << std::setprecision(3) << truth.front().t << ' ' << floor << '\n';
   for (std::size_t i = 0; i < truth.size(); ++i) {
     const double t = truth[i].t;
@@ -145,6 +155,13 @@ int main(int argc, char** argv) {
     std::cout << truth.back().t << " s simulated, Slam2D, " << flat.keyframes().size() << " keyframes, "
               << flat.numLoopClosures() << " loop closures; written to " << out.string() << "\n";
     return 0;
+  }
+  {
+    // The same changes at the arrival times the tracker refines afterwards
+    // (floors.csv has the online decisions, which come later on stairs).
+    std::ofstream fr(out / "floors_refined.csv");
+    fr << std::fixed << std::setprecision(3) << truth.front().t << ' ' << first_floor << '\n';
+    for (const auto& ev : slam.floorEvents()) fr << ev.t_end << ' ' << ev.to_floor << '\n';
   }
   {
     std::ofstream kf(out / "keyframes.tum");

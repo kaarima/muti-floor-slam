@@ -117,6 +117,37 @@ void testIrregularHeightsAndBasement() {
   }
 }
 
+void testSwitchbackLandings() {
+  // Two floors up a switchback stair, one at a time (two half flights of
+  // 2.1 m and a 3.5 m landing between them, about 12 s level), then down. The landings
+  // must not become floors.
+  for (std::uint32_t seed = 1; seed <= 5; ++seed) {
+    ScenarioBuilder b(Pose4D(0, 5.25, 0, 0));
+    const auto flight = [&](double half) {
+      b.stairs({3, 5.25}, half, 0.3).drive({3, 8.75}, 0.4).stairs({0, 8.75}, half, 0.3).drive({0, 5.25}, 0.4);
+      b.drive({-10, 5.25}).drive({0, 5.25});
+    };
+    b.drive({-10, 5.25}).drive({0, 5.25});
+    flight(2.1);
+    flight(2.1);
+    flight(-2.1);
+    flight(-2.1);
+
+    BarometerConfig baro;
+    baro.seed = seed;
+    FloorTracker tracker;
+    const auto ev = run(b.samples(), baro, tracker);
+    std::cout << "switchback seed " << seed << ": " << ev.size() << " events:";
+    for (const auto& e : ev) std::cout << " [" << e.from_floor << "->" << e.to_floor << " dz " << e.dz << "]";
+    std::cout << "\n";
+    CHECK(ev.size() == 4);
+    if (ev.size() != 4) continue;
+    CHECK(ev[0].to_floor == 1 && ev[1].to_floor == 2 && ev[2].to_floor == 1 && ev[3].to_floor == 0);
+    for (const auto& e : ev) CHECK(e.type == TransitionType::Stairs && std::abs(std::abs(e.dz) - 4.2) < 0.5);
+    CHECK(tracker.levels().size() == 3);
+  }
+}
+
 void testUnixTimestamps() {
   // Logged robot data carries Unix time stamps (~1.3e9 s). The tour must give
   // the same events as with times starting at zero.
@@ -157,6 +188,7 @@ void testBarometricAltitude() {
 
 int main() {
   testBarometricAltitude();
+  testSwitchbackLandings();
   testUnixTimestamps();
   testBuildingTour();
   testEventTiming();

@@ -39,6 +39,8 @@ def main():
     ap.add_argument('--floors', help='estimated floor changes (t floor per line)')
     ap.add_argument('--floor-height', type=float, default=3.0)
     ap.add_argument('--num-floors', type=int, default=3)
+    ap.add_argument('--floor-heights', help='floor heights above the first, comma separated (uneven floors); '
+                    'overrides --floor-height and --num-floors')
     ap.add_argument('--max-dt', type=float, default=0.05, help='s, timestamp association tolerance')
     ap.add_argument('--rpe-delta', type=float, default=1.0, help='m of path per RPE segment')
     ap.add_argument('--max-ate', type=float)
@@ -80,7 +82,10 @@ def main():
     failures = []
     if args.floors:
         z0 = float(gt_full.xyz[0, 2])
-        heights = [z0 + k * args.floor_height for k in range(args.num_floors)]
+        if args.floor_heights:
+            heights = [z0 + float(h) for h in args.floor_heights.split(',')]
+        else:
+            heights = [z0 + k * args.floor_height for k in range(args.num_floors)]
         f = floor_accuracy(load_floors(args.floors), gt_full, heights)
         res['floors'] = f.__dict__
         print(f'floor labels correct {100 * f.accuracy:.1f} % of {f.samples} on-floor samples, '

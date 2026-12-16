@@ -99,10 +99,13 @@ std::vector<double> simulateBarometer(const std::vector<TimedPose>& samples, con
 /// A building: one segment map per floor (at heights floor_heights) plus an
 /// elevator cabin. Scans are cast on the floor whose height is within
 /// on_floor_tolerance of the sensor; otherwise the robot is in the elevator
-/// and sees only the cabin walls around it.
+/// and sees only the cabin walls around it, or, in a building with stairs
+/// (non-empty `stairwell`), on the stairs and sees the stairwell's walls
+/// (the same between every pair of floors).
 struct MultiFloorWorld {
   std::vector<SegmentMap> floors;
   std::vector<double> floor_heights;
+  SegmentMap stairwell;
   double cabin_half_size = 0.75;
   double on_floor_tolerance = 0.3;
 

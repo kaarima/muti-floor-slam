@@ -223,6 +223,7 @@ MultiFloorWorld MultiFloorWorld::identicalFloors(const SegmentMap& layout, int n
 LaserScan simulateScan(const MultiFloorWorld& world, const Pose4D& pose, const LidarConfig& cfg) {
   const int f = world.floorAt(pose.z());
   if (f >= 0) return simulateScan(world.floors[f], pose.planar(), cfg);
+  if (!world.stairwell.segments().empty()) return simulateScan(world.stairwell, pose.planar(), cfg);
   SegmentMap cabin;
   const double c = world.cabin_half_size;
   cabin.addRectangle(pose.x() - c, pose.y() - c, pose.x() + c, pose.y() + c);

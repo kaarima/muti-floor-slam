@@ -138,7 +138,15 @@ std::optional<FloorEvent> FloorTracker::update(double t, double z, const std::op
   } else {
     calm_since_ = -1.0;
   }
-  if (calm_since_ < 0 || t - calm_since_ < p_.settle_time) return std::nullopt;
+  if (calm_since_ < 0) return std::nullopt;
+  // On stairs (planar motion while climbing) the robot is level on each
+  // landing for a while, so wait longer before closing.
+  double needed = p_.settle_time;
+  if (t - calm_since_ < p_.landing_time) {
+    const auto xy0 = planarAt(t_start_), xy1 = planarAt(calm_since_);
+    if (xy0 && xy1 && (*xy1 - *xy0).norm() > p_.elevator_max_planar) needed = p_.landing_time;
+  }
+  if (t - calm_since_ < needed) return std::nullopt;
 
   // Settled: the robot is level again.
   state_ = State::Level;

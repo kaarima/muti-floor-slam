@@ -50,6 +50,10 @@ struct FloorTrackerParams {
   double min_floor_dz = 1.5;      ///< m, smaller height changes are not floor changes
   double level_tolerance = 0.8;   ///< m, max mismatch to an existing level
   double elevator_max_planar = 1.0;  ///< m of planar motion during an elevator ride
+  /// s of low |v_z| needed to close a transition with planar motion (stairs).
+  /// Longer than settle_time so that the landings of a switchback stair are
+  /// not taken for floors.
+  double landing_time = 15.0;
 };
 
 struct FloorEvent {

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """mfslam against baselines on the core simulator's building tour (no ROS).
 
-  eval/sim_benchmark.py [--build build] [--out sim_benchmark] [--seeds 1 2 3 4 5] [--identical]
+  eval/sim_benchmark.py [--build build] [--out sim_benchmark] [--seeds 1 2 3 4 5] [--identical | --stairs]
 
 Every system sees the same scans and wheel odometry for a seed (the tour of
-the 3-floor building: floors 0 -> 1 -> 2 -> 0 by lift). Systems:
+the 3-floor building: floors 0 -> 1 -> 2 -> 0 by lift; with --stairs the
+4-floor building: 0 -> 1 -> 2 -> 3 -> 1 -> 0 by a switchback stair). Systems:
 
   odometry        wheel odometry alone
   kiss_icp        KISS-ICP LiDAR odometry (pip install kiss-icp; skipped if missing)
@@ -48,13 +49,21 @@ def run(cmd, **kw):
     return r
 
 
-def evaluate(d, floors=False):
+def floor_args(d):
+    path = f'{d}/floor_heights.txt'
+    if os.path.exists(path):
+        with open(path) as f:
+            return ['--floor-heights', ','.join(line.strip() for line in f if line.strip())]
+    return ['--num-floors', '3']
+
+
+def evaluate(d, floors=False, floors_file='floors.csv', name='planar'):
     cmd = [sys.executable, os.path.join(HERE, 'evaluate.py'), f'{d}/estimate.tum', f'{d}/ground_truth.tum',
-           '--planar', '--json', f'{d}/planar.json']
+           '--planar', '--json', f'{d}/{name}.json']
     if floors:
-        cmd += ['--floors', f'{d}/floors.csv', '--num-floors', '3']
+        cmd += ['--floors', f'{d}/{floors_file}'] + floor_args(d)
     run(cmd)
-    with open(f'{d}/planar.json') as f:
+    with open(f'{d}/{name}.json') as f:
         return json.load(f)
 
 
@@ -71,13 +80,14 @@ def map_score(d, map_yaml, walls, name):
 def run_system(system, seed, base, build, scans_dir, world=()):
     d = os.path.join(base, f'{system}_seed{seed}')
     os.makedirs(d, exist_ok=True)
-    walls = [f'{scans_dir}/walls/floor_{k}.txt' for k in range(3)]
+    walls = sorted(os.path.join(scans_dir, 'walls', w) for w in os.listdir(os.path.join(scans_dir, 'walls')))
     sim = os.path.join(build, 'mfslam_run_sim')
     if system.startswith('mfslam'):
         extra = {'mfslam': [], 'mfslam_nogrid': ['--no-grid'], 'mfslam_noloops': ['--no-loops']}[system]
         run([sim, d, str(seed)] + extra + list(world))
         res = evaluate(d, floors=True)
-        f1 = [map_score(d, f'{d}/maps/floor_{k}.yaml', [walls[k]], f'floor_{k}') for k in range(3)]
+        refined = evaluate(d, floors=True, floors_file='floors_refined.csv', name='planar_refined')
+        f1 = [map_score(d, f'{d}/maps/floor_{k}.yaml', [walls[k]], f'floor_{k}') for k in range(len(walls))]
     else:
         for name in ('ground_truth.tum', 'odometry.tum'):
             src = os.path.join(scans_dir, name)
@@ -99,6 +109,7 @@ def run_system(system, seed, base, build, scans_dir, world=()):
     if res.get('floors'):
         out['floor_accuracy'] = res['floors']['accuracy']
         out['floor_sequence'] = res['floors']['sequence']
+        out['floor_accuracy_refined'] = refined['floors']['accuracy']
     return out
 
 
@@ -109,19 +120,20 @@ def main():
     ap.add_argument('--seeds', type=int, nargs='+', default=[1, 2, 3, 4, 5])
     ap.add_argument('--systems', nargs='+', default=SYSTEMS)
     ap.add_argument('--identical', action='store_true', help='building with identical floors (no furniture)')
+    ap.add_argument('--stairs', action='store_true', help='the second building: 4 floors and a switchback stair')
     ap.add_argument('--table-only', action='store_true', help='rewrite comparison.md from OUT/results.json')
     args = ap.parse_args()
     if args.table_only:
         with open(os.path.join(args.out, 'results.json')) as f:
             write_table({s: {int(k): v for k, v in r.items()} for s, r in json.load(f).items()}, args.out,
-                        args.identical)
+                        args.identical, args.stairs)
         return
     systems = list(args.systems)
     if 'kiss_icp' in systems and importlib.util.find_spec('kiss_icp') is None:
         print('kiss-icp not installed, skipping it (pip install kiss-icp)')
         systems.remove('kiss_icp')
 
-    world = ['--identical'] if args.identical else []
+    world = (['--identical'] if args.identical else []) + (['--stairs'] if args.stairs else [])
     results = {s: {} for s in systems}
     for seed in args.seeds:
         scans_dir = os.path.join(args.out, f'scans_seed{seed}')
@@ -134,7 +146,7 @@ def main():
 
     with open(os.path.join(args.out, 'results.json'), 'w') as f:
         json.dump(results, f, indent=1)
-    write_table(results, args.out, args.identical)
+    write_table(results, args.out, args.identical, args.stairs)
 
 
 def median(v):
@@ -143,10 +155,11 @@ def median(v):
     return v[n // 2] if n % 2 else 0.5 * (v[n // 2 - 1] + v[n // 2])
 
 
-def write_table(results, out, identical=False):
+def write_table(results, out, identical=False, stairs=False):
     n = max(len(r) for r in results.values())
     kind = 'identical floors' if identical else 'floors with different furniture'
-    lines = [f'## Core simulator, 3-floor building tour ({kind}), {n} seed{"s" if n > 1 else ""}', '',
+    building = '4-floor building with a switchback stair' if stairs else '3-floor building'
+    lines = [f'## Core simulator, {building} tour ({kind}), {n} seed{"s" if n > 1 else ""}', '',
              '| system | ATE xy RMSE (m) | worst seed (m) | yaw RMSE (deg) | RPE (% of 1 m) | floor labels '
              '| map score F1 | worst map |',
              '|---|---|---|---|---|---|---|---|']
@@ -157,11 +170,14 @@ def write_table(results, out, identical=False):
         ate = [r['ate_xy'] for r in rs]
         f1 = [v for r in rs for v in r['map_f1']]
         fl = [r['floor_accuracy'] for r in rs if 'floor_accuracy' in r]
+        flr = [r['floor_accuracy_refined'] for r in rs if 'floor_accuracy_refined' in r]
         lines.append(f'| {LABEL[s]} | {median(ate):.3f} | {max(ate):.3f} | '
                      f'{median([r["yaw_rmse"] for r in rs]) * 57.29578:.2f} | '
                      f'{median([r["rpe_percent"] for r in rs]):.2f} | '
-                     f'{(f"{100 * min(fl):.1f} %") if fl else "n/a"} | {median(f1):.3f} | {min(f1):.3f} |')
-    lines += ['', 'Medians over seeds (floor labels: worst seed). Planar ATE after a 4-DoF alignment of the whole '
+                     f'{(f"{100 * min(fl):.1f} %") if fl else "n/a"}'
+                     f'{(f" ({100 * min(flr):.1f} %)") if flr else ""} | {median(f1):.3f} | {min(f1):.3f} |')
+    lines += ['', 'Medians over seeds (floor labels: worst seed, online decisions; in brackets: at the arrival '
+              'times the tracker refines afterwards). Planar ATE after a 4-DoF alignment of the whole '
               'trajectory. Map score: F1 of precision and recall against the true walls, 0.1 m tolerance '
               '(eval/map_quality.py); mfslam: one map per floor against that floor (median and worst over floors '
               'and seeds); floor-unaware systems: one map, built from their trajectory, against the walls of all '
