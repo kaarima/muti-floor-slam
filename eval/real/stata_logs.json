@@ -1,0 +1,13 @@
+{
+  "_comment": "MIT Stata Center dataset logs with elevator rides and ground truth (Google Drive file ids of the dataset's public folder, https://projects.csail.mit.edu/stata/downloads.html). floors: floors visited in order (building numbering); gt: ground truth parts, all on the starting floor.",
+  "2012-01-27-07-37-01": {"bag": "14i9n9Y9HRulX-U8ae6DMnfzZlydwlEWn", "size_gb": 7.7, "floors": [2, 3, 2],
+    "gt": {"part1_floor2": "10ncCNbw0pnsQ6PQVBZdIwNW96pxmMdEk", "part3_floor2": "1ljiyCKPo7JTGcdLj74NqvHKZTSPMh9ui"}},
+  "2012-04-03-07-28-17": {"bag": "1MOXBqhDw3XFxkBh5b-rvsgZIViunD3Pm", "size_gb": 45.8, "floors": [2, 4, 2],
+    "gt": {"part1_floor2": "1gk3UfBoelDpY-FoNsRpWu49iJn2KDwcr", "part3_floor2": "13JgA-llMQgBZUcRRg91QxB2QBh_HvpRd"}},
+  "2012-04-03-07-56-24": {"bag": "1c2gEEfvTOc3Z0asy_UwdNajBXhhohLyp", "size_gb": 43.2, "floors": [2, 5, 4, 2],
+    "gt": {"part1_floor2": "1Y0GVna1fMWcXuo3AIFjloo17xUzECXWQ", "part4_floor2": "1Q_kmOhiuzgcNSHQmNaV4St2ah5os56NJ"}},
+  "2012-04-04-07-15-50": {"bag": "1B2Y2oeZ4-KogG2IltoSalo8ttLGFDUzt", "size_gb": 41.6, "floors": [2, 6, 2],
+    "gt": {"part1_floor2": "1TNTV50wxo5TwT-lTNJLVuupLxnIBRRKI", "part3_floor2": "1-bGYwgnRKx-9DDJrKldcN190q1dFzVPM"}},
+  "2012-04-04-07-41-00": {"bag": "1kBLKnsbOC8j9gVcH0j4xKguB1bV70d-h", "size_gb": 53.2, "floors": [2, 3, 2],
+    "gt": {"part1_floor2": "1cYsccPvuuAr7Re7L6YforR-AC8vNtoZx", "part3_floor2": "1-B6ytAtAn-LKkP-5s9byIc7_5PUFaGvE"}}
+}

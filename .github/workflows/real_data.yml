@@ -1,0 +1,63 @@
+name: Real data
+# mfslam and the baselines on real multi-floor logs: the MIT Stata Center
+# dataset (PR2 robot, 2D base laser, elevator rides; Fallon et al., IJRR 2013,
+# CC BY 3.0). One job per log: download from the dataset's public folder,
+# export (eval/real/stata_export.py), run, score against its ground truth.
+on:
+  workflow_dispatch:
+    inputs:
+      logs:
+        description: 'Logs to run, as a JSON list of keys of eval/real/stata_logs.json'
+        default: '["2012-01-27-07-37-01"]'
+
+jobs:
+  log:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        log: ${{ fromJSON(github.event.inputs.logs || '["2012-01-27-07-37-01"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disk
+        run: |
+          df -h / /mnt || true
+          # Large logs: drop preinstalled toolchains we do not use.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h / /mnt || true
+      - name: Dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y libeigen3-dev
+          pip install --break-system-packages rosbags numpy gdown
+      - name: Build
+        run: |
+          cmake -S core -B build -DCMAKE_BUILD_TYPE=Release -DMFSLAM_BUILD_TESTS=OFF
+          cmake --build build -j4 --target mfslam_run_dataset
+      - name: Run
+        run: |
+          work=/mnt/stata
+          [ -w /mnt ] || work="$RUNNER_TEMP/stata"
+          sudo mkdir -p "$work" && sudo chown "$USER" "$work"
+          eval/real/run_stata.sh "${{ matrix.log }}" "$work" "real/${{ matrix.log }}"
+      - name: Summary
+        if: always()
+        run: |
+          shopt -s nullglob
+          results=(real/*/*/planar.json)
+          [ ${#results[@]} -gt 0 ] || exit 0
+          python3 eval/compare.py "${results[@]}" --title "MIT Stata Center, ${{ matrix.log }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          cat real/*/data/info.txt >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-${{ matrix.log }}
+          path: |
+            real/*/*/*.json
+            real/*/*/*.tum
+            real/*/*/*.csv
+            real/*/*/maps
+            real/*/data/info.txt
+            real/*/data/altitude_imu.txt
+          if-no-files-found: ignore
