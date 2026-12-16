@@ -40,6 +40,15 @@ def test_pcd_ascii_and_binary(tmp_path):
         assert np.allclose(sp.read_pcd(str(p)), xyz, atol=1e-3)
         assert sp.floor_of_file(str(p)) == 2
     assert sp.floor_of_file('level_m1.pcd') == -1
+    assert sp.floor_of_file('map/floor_003/floor_cloud.pcd') == 3
+    assert sp.floor_of_file('map/global_cloud.pcd') is None
+
+
+def test_one_cloud_set_per_floor():
+    clouds = ['m/global_cloud.pcd', 'm/floor_000/floor_cloud.pcd', 'm/floor_000/clouds/1.pcd',
+              'm/floor_001/clouds/7.pcd', 'm/floor_001/clouds/8.pcd']
+    assert sp.pick_clouds(clouds) == ['m/floor_000/floor_cloud.pcd', 'm/floor_001/clouds/7.pcd',
+                                      'm/floor_001/clouds/8.pcd']
 
 
 def test_lzf_literal_and_back_reference():

@@ -169,11 +169,38 @@ def grid_from_points(xy, resolution=0.05, min_points=3):
 
 
 def floor_of_file(path):
-    m = re.search(r'(?:floor|level)[_-]?(m?-?\d+)', os.path.basename(path), re.I)
-    if not m:
-        return None
-    s = m.group(1)
-    return -int(s[1:]) if s.startswith('m') else int(s)
+    """Floor id from the file name, or else from the nearest folder named for a
+    floor (StrataSLAM saves floor_000/floor_cloud.pcd)."""
+    for part in reversed(os.path.normpath(path).split(os.sep)):
+        m = re.search(r'(?:floor|level)[_-]?(m?-?\d+)', part, re.I)
+        if m:
+            s = m.group(1)
+            return -int(s[1:]) if s.startswith('m') else int(s)
+    return None
+
+
+def pick_clouds(clouds):
+    """One cloud set per floor: a floor's own merged cloud (floor_cloud.pcd)
+    when it has one, else its other clouds. Clouds of no floor (the global
+    cloud) are left out."""
+    by_floor = {}
+    for path in clouds:
+        k = floor_of_file(path)
+        if k is not None:
+            by_floor.setdefault(k, []).append(path)
+    picked = []
+    for k, paths in sorted(by_floor.items()):
+        merged = [p for p in paths if os.path.basename(p) == 'floor_cloud.pcd']
+        picked += merged or paths
+    return picked
+
+
+def show_small_files(root, limit=2000):
+    for path in sorted(glob.glob(os.path.join(root, '**', '*.yaml'), recursive=True)):
+        if os.path.getsize(path) <= limit:
+            print(f'--- {os.path.relpath(path, root)}')
+            with open(path) as f:
+                print(f.read().rstrip())
 
 
 def show_tree(root, depth=3):
@@ -220,7 +247,8 @@ def main():
         print('no saved map: no map score')
         return
     show_tree(map_dir)
-    clouds = find_clouds(map_dir)
+    show_small_files(map_dir)
+    clouds = pick_clouds(find_clouds(map_dir))
     if not clouds:
         print('no PCD clouds found: no map score')
         return
@@ -239,7 +267,7 @@ def main():
         print(f'{os.path.relpath(path, d)}: floor {k}, {len(xyz)} points, x {xyz[:, 0].min():.2f}..'
               f'{xyz[:, 0].max():.2f}, y {xyz[:, 1].min():.2f}..{xyz[:, 1].max():.2f}, '
               f'z {xyz[:, 2].min():.2f}..{xyz[:, 2].max():.2f}' if len(xyz) else f'{path}: empty')
-        if k is None or not len(xyz):
+        if not len(xyz):
             continue
         k = join.get(k, k)
         per_floor.setdefault(k, []).append(xyz)
