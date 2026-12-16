@@ -30,7 +30,16 @@ FLOOR_HEIGHT = 3.0    # m, simulator
 FLOOR_GAP = 6.0       # m, drawn
 LIFT_XY = (1.0, 7.0)
 BUILDING_CENTRE = (15.0, 7.0)
-INTRO, OUTRO = 5.0, 8.0   # video seconds
+INTRO, OUTRO = 7.0, 17.0  # video seconds
+# Outro, in seconds from its start: the building sinks away, the floor maps
+# fall onto one plane (what a single 2D map would hold), spring back apart,
+# the lift links between them light up, then the end card.
+OUTRO_DISSOLVE = (0.0, 1.5)
+OUTRO_COLLAPSE = (1.5, 4.0)
+OUTRO_SPLIT = (6.5, 8.5)
+OUTRO_LINKS = (8.5, 10.5)
+OUTRO_CARD = 11.5
+MIN_CAM_DIST = 3.4   # m, chase camera never closer to the robot than this
 
 
 def load_run(run_dir):
@@ -159,7 +168,21 @@ def gaussian_smooth(a, sigma):
     return np.stack([np.convolve(pad[:, j], k, mode='valid') for j in range(a.shape[1])], 1)
 
 
-def camera_plan(sim, rx, ry, rz, ryaw, rides, t_end, fps):
+def smooth01(x):
+    x = np.clip(x, 0.0, 1.0)
+    return x * x * (3 - 2 * x)
+
+
+def outro_phase(u, span):
+    return smooth01((u - span[0]) / (span[1] - span[0]))
+
+
+def outro_collapse(u):
+    """1 while the floor maps lie on one plane, 0 when stacked."""
+    return outro_phase(u, OUTRO_COLLAPSE) * (1 - outro_phase(u, OUTRO_SPLIT))
+
+
+def camera_plan(sim, rx, ry, rz, ryaw, rides, changes, t_end, fps):
     """Camera position and look-at per frame: an orbit of the building for the
     intro and outro, a drone shot following the robot on the floors, and a side
     shot of the shaft during lift rides; blended and smoothed into one take."""
@@ -167,37 +190,131 @@ def camera_plan(sim, rx, ry, rz, ryaw, rides, t_end, fps):
     vt = np.arange(n) / fps
     top = 2 * FLOOR_GAP
     cx, cy = BUILDING_CENTRE
-    # Orbit (intro: descending; outro: rising and pulling out).
+    # Orbit (intro: descending as the floors drop in; outro: slowly pulling out,
+    # looking lower while the floor maps lie on one plane).
     ang = 0.35 + 0.12 * vt
-    rad = np.where(vt < INTRO, 34 - 2.0 * vt, 30 + 1.0 * np.maximum(0, vt - vt[-1] + OUTRO))
+    u_out = np.maximum(0, vt - (vt[-1] - OUTRO))
+    collapse = outro_collapse(u_out)
+    # The intro ends low (between floor 0's walls and floor 1's slab), so the
+    # move into the chase shot does not cut through a slab.
+    # (The first half of the video uses the intro's end values, so that the
+    # blend into the chase shot after INTRO does not jump up to the outro.)
+    first = vt < vt[-1] / 2
+    down = smooth01(np.minimum(vt / INTRO, 1.0))
+    rad = np.where(first, 36 - 14 * down, 23 + 0.45 * u_out)
     orbit_pos = np.stack([cx + rad * np.cos(ang - math.pi / 2 - 0.6), cy + rad * np.sin(ang - math.pi / 2 - 0.6),
-                          np.where(vt < INTRO, 30 - 1.6 * vt, 19 + 1.2 * np.maximum(0, vt - vt[-1] + OUTRO))], 1)
-    orbit_look = np.stack([np.full(n, cx), np.full(n, cy), np.full(n, top * 0.45)], 1)
-    # Drone: behind and above the robot along its smoothed heading, slowly swinging.
+                          np.where(first, 31 - 26.5 * down, 15 + 0.5 * u_out - 4.0 * collapse)], 1)
+    orbit_look = np.stack([np.full(n, cx), np.full(n, cy),
+                           np.where(first, top * 0.45 * (1 - 0.8 * down), top * 0.45 * (1 - 0.85 * collapse))], 1)
+    # Drone: beside and ahead of the robot (so its face shows), swinging
+    # slowly between front three-quarter and side; close and steep, so the
+    # robot is large and the walls (1.25 m) rarely hide it; stays under the
+    # next floor's slab (FLOOR_GAP above).
     head = np.unwrap(ryaw)
     head = gaussian_smooth(head[:, None], 4.0 * fps)[:, 0]
-    swing = 0.5 * np.sin(vt * 0.11)
-    # Stays under the next floor's slab (FLOOR_GAP above): 4.2 m up, 6.5 m back.
-    d = 6.5
-    drone_pos = np.stack([rx - d * np.cos(head + 0.55 + swing), ry - d * np.sin(head + 0.55 + swing), rz + 4.2], 1)
-    drone_look = np.stack([rx + 1.2 * np.cos(head), ry + 1.2 * np.sin(head), rz + 0.3], 1)
-    # Lift: from the west-south-west, just above the robot, so that the slab it
-    # rides past crosses the view only while the robot passes it.
-    lift_pos = np.stack([np.full(n, LIFT_XY[0] - 5.5), np.full(n, LIFT_XY[1] - 4.5), rz + 1.0], 1)
+    side = head + math.pi - 1.25 + 0.6 * np.sin(vt * 0.13)
+    d = 4.3
+    drone_pos = np.stack([rx + d * np.cos(side), ry + d * np.sin(side), rz + 3.9], 1)
+    drone_look = np.stack([rx + 0.6 * np.cos(head), ry + 0.6 * np.sin(head), rz + 0.4], 1)
+    # Lift: from the west, a little south, just above the robot, so that the
+    # slab it rides past crosses the view only while the robot passes it, and
+    # the shaft's corner posts and the barometer gauge stay beside it.
+    lift_pos = np.stack([np.full(n, LIFT_XY[0] - 6.5), np.full(n, LIFT_XY[1] - 1.2), rz + 1.0], 1)
     lift_look = np.stack([np.full(n, LIFT_XY[0] + 1.5), np.full(n, LIFT_XY[1]), rz + 0.5], 1)
     # Weights: orbit in intro/outro, lift around rides, drone otherwise.
     w_orbit = np.clip(np.maximum(INTRO + 1.5 - vt, vt - (vt[-1] - OUTRO)) / 1.5, 0, 1)
     w_lift = np.zeros(n)
     for a, b in rides:
-        inside = np.clip(np.minimum(sim - (a - 4.0), (b + 3.0) - sim) / 3.0, 0, 1)
+        # Hold the lift shot until mfslam has declared the floor (the robot
+        # waits in the lift until then).
+        c = next((ct for ct, _ in changes[1:] if ct >= a), b)
+        inside = np.clip(np.minimum(sim - (a - 4.0), max(b + 3.0, c + 1.5) - sim) / 3.0, 0, 1)
         w_lift = np.maximum(w_lift, inside)
     w_lift *= 1 - w_orbit
     w_drone = 1 - w_orbit - w_lift
     pos = w_orbit[:, None] * orbit_pos + w_lift[:, None] * lift_pos + w_drone[:, None] * drone_pos
     look = w_orbit[:, None] * orbit_look + w_lift[:, None] * lift_look + w_drone[:, None] * drone_look
+    robot_c = np.stack([rx, ry, rz + 0.5], 1)
+    lift_c = np.array(LIFT_XY)
+
+    def out_of_shaft(p):
+        # The chase camera never enters the lift shaft or looks out from
+        # its glass: pushed out to 2.4 m from the shaft's centre.
+        v = p[:, :2] - lift_c
+        dist = np.linalg.norm(v, axis=1)
+        far = np.maximum(dist, 1e-6)
+        scale = np.where((dist < 2.4) & (w_lift < 0.5) & (w_orbit < 0.5), 2.4 / far, 1.0)
+        q = p.copy()
+        q[:, :2] = lift_c + v * scale[:, None]
+        return q
+
+    def keep_away(p):
+        # Blending two shots on either side of the robot would pass through
+        # it: push the camera out to MIN_CAM_DIST (not in the orbits).
+        v = p - robot_c
+        dist = np.linalg.norm(v, axis=1)
+        far = np.maximum(dist, 1e-6)
+        scale = np.where((dist < MIN_CAM_DIST) & (w_orbit < 0.5), MIN_CAM_DIST / far, 1.0)
+        return robot_c + v * scale[:, None]
+
+    pos = keep_away(out_of_shaft(pos))
     pos = gaussian_smooth(pos, 0.6 * fps)
+    pos = keep_away(out_of_shaft(pos))
     look = gaussian_smooth(look, 0.4 * fps)
     return pos, look
+
+
+def video_time(sim, x, fps):
+    """Video time of the first frame at simulated time x or later."""
+    return float(np.searchsorted(sim[int(INTRO * fps):], x)) / fps + INTRO
+
+
+def mood(s, i, rides, changes, n, fps):
+    """The robot's face: 'question' from the start of a lift ride until mfslam
+    declares the floor, 'happy' for a moment after, 'normal' otherwise."""
+    if i < INTRO * fps or i >= n - OUTRO * fps:
+        return 'normal'
+    for a, _ in rides:
+        c = next((ct for ct, _ in changes[1:] if ct >= a), None)
+        if c is not None and a <= s < c:
+            return 'question'
+        if c is not None and c <= s < c + 20.0:
+            return 'happy'
+    return 'normal'
+
+
+def story(run, rides, sim, fps):
+    """Floor-change events (video time, floor, new or revisited) and the
+    captions that explain what is happening, as video-time spans."""
+    changes = [(float(t), int(f)) for t, f in run['changes']]
+    seen = {changes[0][1]}
+    events, captions = [], []
+    captions.append([INTRO - 0.3, INTRO + 5.5, 'Floor 0: the LiDAR maps as the robot drives',
+                     'Red rays: one 2D LiDAR scan. Glowing dots: the floor map growing'])
+    for a, b in rides:
+        c = next(((ct, f) for ct, f in changes[1:] if ct >= a), None)
+        if c is None:
+            continue
+        ct, f = c
+        va, vc = video_time(sim, a - 3.0, fps), video_time(sim, ct, fps)
+        captions.append([va, vc, "In the lift, a 2D scan can't tell the floors apart",
+                         "The barometer follows the height; the floor stays open (?) until it's sure"])
+        kind = 'revisit' if f in seen else 'new'
+        seen.add(f)
+        events.append({'vt': round(vc, 2), 'floor': f, 'kind': kind})
+        if kind == 'new':
+            captions.append([vc, vc + 4.5, f'Floor {f} is new: a new map starts',
+                             'Same pose graph: the floors are joined through the lift'])
+        else:
+            captions.append([vc, vc + 4.5, f'Floor {f} recognised from its scans and its height',
+                             'The robot carries on in the map it already has: no duplicate'])
+    end = len(sim) / fps
+    o = end - OUTRO
+    captions.append([o + OUTRO_COLLAPSE[0], o + OUTRO_SPLIT[0], 'Without floors, a 2D SLAM puts everything in one map',
+                     'Three floors on top of each other: walls cross and rooms blur together'])
+    captions.append([o + OUTRO_SPLIT[0], o + OUTRO_CARD, 'mfslam keeps one clean map per floor',
+                     'All in one pose graph, joined where the robot rode the lift'])
+    return events, [[round(a, 2), round(b, 2), t1, t2] for a, b, t1, t2 in captions]
 
 
 def main():
@@ -224,9 +341,12 @@ def main():
     dyaw = np.arctan2(np.sin(run['yaw'][nxt] - run['yaw'][idx]), np.cos(run['yaw'][nxt] - run['yaw'][idx]))
     ryaw = run['yaw'][idx] + f * dyaw
     rz = rz_true * FLOOR_GAP / FLOOR_HEIGHT
-    cam_pos, cam_look = camera_plan(sim, rx, ry, rz, ryaw, rides, t[-1], args.fps)
+    cam_pos, cam_look = camera_plan(sim, rx, ry, rz, ryaw, rides, run['changes'].tolist(), t[-1], args.fps)
 
     baro_t, baro_z = run['baro'][:, 0], run['baro'][:, 1]
+    vt = np.arange(len(sim)) / args.fps
+    u_out = np.maximum(0, vt - (vt[-1] - OUTRO))
+    events, captions = story(run, rides, sim, args.fps)
     frames = []
     for i, s in enumerate(sim):
         j = int(idx[i])
@@ -246,12 +366,18 @@ def main():
             if 0 < i and s < t[-1] - 0.05 else [],
             'cam': [round(float(v), 3) for v in cam_pos[i]],
             'look': [round(float(v), 3) for v in cam_look[i]],
+            'mood': mood(s, i, rides, run['changes'], len(sim), args.fps),
+            # Outro animation, 0..1 each.
+            'dissolve': round(float(outro_phase(u_out[i], OUTRO_DISSOLVE)), 3),
+            'collapse': round(float(outro_collapse(u_out[i])), 3),
+            'links': round(float(outro_phase(u_out[i], OUTRO_LINKS)), 3),
         })
 
     floors = sorted(run['walls'])
     plan = {
         'fps': args.fps, 'floor_gap': FLOOR_GAP, 'floor_height': FLOOR_HEIGHT, 'lift': LIFT_XY,
         'intro': INTRO, 'outro': OUTRO, 'rides': rides, 't_end': float(t[-1]),
+        'card_at': round(float(vt[-1] - OUTRO + OUTRO_CARD), 2), 'events': events, 'captions': captions,
         'changes': run['changes'].tolist(),
         'walls': {str(k): split_walls(run['walls'][k])[0] for k in floors},
         'furniture': {str(k): split_walls(run['walls'][k])[1] for k in floors},

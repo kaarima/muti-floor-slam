@@ -13,6 +13,7 @@ FRAMES_DIR holds scene.py's frames (00000.png ...). Overlay, all from the plan
   height      barometric height and mfslam's floor height over the run,
               bottom left, with the floor bands and a cursor
   toasts      "Floor 0 -> 1" when mfslam declares a floor change
+  captions    what is happening and why it matters (from the plan), bottom
   end card    results over the last seconds (--card, one line each)
 
 Needs Pillow, NumPy and ffmpeg. Missing frames are skipped with a warning, so
@@ -87,6 +88,8 @@ class Overlay:
         self.f_mid = font(int(34 * self.s))
         self.f_small = font(int(24 * self.s), bold=False)
         self.f_tag = font(int(22 * self.s))
+        self.f_cap = font(int(30 * self.s))
+        self.f_cap_sub = font(int(22 * self.s), bold=False)
 
     def px(self, v):
         return int(round(v * self.s))
@@ -108,6 +111,7 @@ class Overlay:
             self.draw_height(d, i, hud)
             self.draw_toast(d, f['t'], hud)
             self.draw_tag(d, hud)
+        self.draw_captions(d, vt, hud)
         self.draw_title(d, vt)
         self.draw_card(d, vt, end, outro)
         return Image.alpha_composite(img.convert('RGBA'), ov).convert('RGB')
@@ -138,8 +142,9 @@ class Overlay:
         d.text(((x0 + x1) / 2, y + self.px(4)), 'FLOOR', font=self.f_tag,
                fill=(200, 210, 225, int(255 * a)), anchor='mt')
         y += self.px(38)
+        doubt = f.get('mood') == 'question'
         for k in reversed(floors):
-            on = k == f['floor'] and not f['riding']
+            on = k == f['floor'] and not f['riding'] and not doubt
             c = FLOOR_RGB[k % len(FLOOR_RGB)]
             box = (x0, y, x1, y + bh)
             if on:
@@ -157,6 +162,11 @@ class Overlay:
             blink = 0.6 + 0.4 * abs(np.sin(i / self.fps * 4.0))
             d.text(((x0 + x1) / 2, y + self.px(18)), label, font=self.f_mid,
                    fill=(255, 190, 60, int(255 * a * blink)), anchor='mm')
+        elif doubt:
+            i = int(round(f['t'] * self.fps))
+            blink = 0.6 + 0.4 * abs(np.sin(i / self.fps * 4.0))
+            d.text(((x0 + x1) / 2, y + self.px(18)), 'checking ?', font=self.f_mid,
+                   fill=(255, 210, 60, int(255 * a * blink)), anchor='mm')
 
     def zest_rate(self, f):
         i = int(np.searchsorted(self.t, f['t']))
@@ -231,8 +241,30 @@ class Overlay:
                                      y + self.px(36)), radius=self.px(4), fill=c + (int(255 * al),))
                 d.text((cx, y), text, font=self.f_mid, fill=(255, 255, 255, int(255 * al)), anchor='mm')
 
+    def draw_captions(self, d, vt, hud):
+        """Caption at the bottom: between the height graph and the clock while
+        the HUD shows, centred and larger once it has gone."""
+        for t0, t1, head, sub in self.plan.get('captions', []):
+            a = ease((vt - t0) / 0.4) * (1 - ease((vt - (t1 - 0.4)) / 0.4))
+            if a <= 0.01:
+                continue
+            if hud > 0.5:
+                cx = (self.px(40 + 560 + 40) + self.w - self.px(40 + 260 + 40)) / 2
+                f1, f2, y = self.f_cap, self.f_cap_sub, self.h - self.px(118)
+            else:
+                cx = self.w / 2
+                f1, f2, y = self.f_mid, self.f_small, self.h - self.px(130)
+            tw = max(d.textlength(head, font=f1), d.textlength(sub, font=f2))
+            x0, x1 = cx - tw / 2 - self.px(30), cx + tw / 2 + self.px(30)
+            self.panel(d, (x0, y - self.px(44), x1, y + self.px(52)), int(175 * a))
+            d.rounded_rectangle((x0, y - self.px(44), x0 + self.px(8), y + self.px(52)), radius=self.px(4),
+                                fill=(255, 160, 50, int(255 * a)))
+            d.text((cx, y - self.px(14)), head, font=f1, fill=(255, 255, 255, int(255 * a)), anchor='mm')
+            d.text((cx, y + self.px(26)), sub, font=f2, fill=(205, 218, 235, int(255 * a)), anchor='mm')
+
     def draw_card(self, d, vt, end, outro):
-        a = ease((vt - (end - outro + 1.5)) / 1.2)
+        start = self.plan.get('card_at', end - outro + 1.5)
+        a = ease((vt - start) / 1.2)
         if a <= 0.01:
             return
         lines = self.card

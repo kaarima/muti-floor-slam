@@ -11,7 +11,8 @@
 # Env: BLENDER (default blender), JOBS (Blender processes sharing the frames,
 # default 1; more only helps on the CPU or with several GPUs), SAMPLES (to
 # override the quality's sample count), FRAMES=FIRST-LAST (render only those,
-# e.g. 600-700 for the first lift ride, to check a shot).
+# e.g. 600-700 for the first lift ride, to check a shot), EXPOSURE (stops,
+# e.g. -0.5 if your Blender renders the scene too bright).
 # Writes OUT_DIR/run (simulator), plan.json, frames/, multi_floor_slam_3d.mp4.
 # Re-running resumes: the run, the plan and rendered frames are kept.
 set -euo pipefail
@@ -28,6 +29,7 @@ case "$quality" in
   preview) opts=(--width 1280 --height 720 --samples "${SAMPLES:-16}" --gi 0) ;;
   *) echo "quality: final, eevee or preview" >&2; exit 2 ;;
 esac
+opts+=(--exposure "${EXPOSURE:-0}")
 
 mkdir -p "$out"
 if [ ! -x "$root/build/mfslam_run_sim" ]; then
