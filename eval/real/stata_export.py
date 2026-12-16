@@ -217,6 +217,14 @@ def main():
             still = standstills(ot, ox, oy, oyaw)
             h = inertial_height(it, ia, still)
             info.append(f'wheels still: {len(still)} intervals, {sum(b - a for a, b in still):.0f} s')
+            info.append(f'imu acceleration norm: mean {np.linalg.norm(ia, axis=1).mean():.3f} m/s^2')
+            for a, b in still:
+                i0, i1 = np.searchsorted(it, a), np.searchsorted(it, b)
+                if i1 - i0 < 2:
+                    continue
+                lv = h[max(0, i0 - 1)]
+                info.append(f'  still {a - ot[0]:7.1f}..{b - ot[0]:7.1f} s ({b - a:5.1f} s): height '
+                            f'{lv:6.2f} -> {h[i1 - 1]:6.2f} m, peak change {np.abs(h[i0:i1] - lv).max():5.2f} m')
             with open(os.path.join(args.out, 'altitude_imu.txt'), 'w') as f:
                 f.write('# t height (m), from the torso IMU (eval/real/stata_export.py inertial_height)\n')
                 step = max(1, int(round(len(it) / max(1.0, it[-1] - it[0]) / 20.0)))  # about 20 Hz
@@ -254,6 +262,10 @@ def main():
                 f.write(f'{t:.4f} {x:.5f} {y:.5f} 0 0 0 {math.sin(yaw / 2):.7f} {math.cos(yaw / 2):.7f}\n')
         if rows:
             info.append(f'ground truth: {len(rows)} poses, t {rows[0][0]:.1f}..{rows[-1][0]:.1f}')
+            gt_t = np.array([r[0] for r in rows])
+            gaps = np.diff(gt_t)
+            for k in np.nonzero(gaps > 5.0)[0]:
+                info.append(f'  ground truth gap {gt_t[k]:.1f}..{gt_t[k + 1]:.1f} ({gaps[k]:.0f} s, not on the ground truth floor)')
             for path in args.gt:
                 with open(path) as f:
                     head = [next(f, '').rstrip() for _ in range(3)]
