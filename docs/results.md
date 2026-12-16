@@ -145,21 +145,30 @@ and RTAB-Map (2D LiDAR mode, ICP registration, 3-DoF) on the full Gazebo tour
 (floors 0 -> 1 -> 2 -> 0). The comparison table is written by
 `eval/compare.py` into the workflow's summary and its `benchmark` artifact.
 
-Full tour, one run (Benchmark workflow run 49578646798, commit 4f55d6e):
+Full tour, 5 runs per system (seeds 1-5: each seed changes Gazebo's sensor
+noise; Benchmark workflow run 49779606895, commit 54411b0). Mean ± standard
+deviation over the 5 runs (`eval/aggregate_runs.py`):
 
-| system | ATE RMSE (m) | ATE max (m) | yaw RMSE (deg) | RPE (% of 1 m) | floor labels | map score (F1) | poses |
-|---|---|---|---|---|---|---|---|
-| mfslam | **0.026** | **0.108** | **0.27** | **1.51** | **99.4 %** | **0.970** (one map per floor) | 4121 |
-| slam_toolbox | 0.052 | 0.181 | 2.80 | 2.91 | none | 0.960 (one map for all floors) | 4207 |
-| RTAB-Map | 0.200 | 0.505 | 2.73 | 2.66 | none | 0.563 (one map for all floors) | 4213 |
-| wheel odometry | 5.98 | 9.19 | 10.6 | | none | | 4213 |
+| system | ATE RMSE (m) | ATE max (m) | yaw RMSE (deg) | RPE (% of 1 m) | floor labels | map score (F1) |
+|---|---|---|---|---|---|---|
+| mfslam | **0.030 ± 0.004** | **0.091 ± 0.025** | **0.43 ± 0.30** | **1.49 ± 0.17** | **99.5 ± 0.1 %** (0-1-2-0 in all 5) | **0.970 ± 0.001** (one map per floor) |
+| slam_toolbox | 0.051 ± 0.003 | 0.209 ± 0.030 | 2.77 ± 0.02 | 2.91 ± 0.05 | none | 0.956 ± 0.004 (one map for all floors) |
+| RTAB-Map | 0.91 ± 0.53 | 1.68 ± 0.79 | 5.7 ± 2.5 | 2.98 ± 0.40 | none | 0.39 ± 0.17 (one map for all floors) |
+| StrataSLAM (3D LiDAR, section 5) | 0.28 ± 0.09 | 0.63 ± 0.08 | 0.60 ± 0.17 | 4.14 ± 0.62 | 55 ± 17 % | not scored |
+| wheel odometry | 5.98 | 9.24 | 10.6 | | none | |
+
+Per run, ATE RMSE (m): mfslam 0.025, 0.032, 0.034, 0.031, 0.026;
+slam_toolbox 0.051, 0.047, 0.051, 0.051, 0.055; RTAB-Map 1.495, 1.348, 0.615,
+0.217, 0.884; StrataSLAM 0.360, 0.195, 0.259, 0.374, 0.196.
 
 ATE after 4-DoF alignment, x-y-yaw only. mfslam's map score is the mean over
-its three floor maps (0.971, 0.970, 0.969, precision 1.000); the 2D baselines
+its three floor maps (precision 1.000); the 2D baselines
 make one grid for the whole building, scored against the walls of all floors.
-With height, mfslam's full 4-DoF ATE is 0.056 m (z RMSE 0.050 m). The floor
-sequence 0 -> 1 -> 2 -> 0 was found with no wrong floor; the 0.6 % unlabelled
-are lift rides.
+The first single run (workflow run 49578646798) gave mfslam 0.026 m,
+slam_toolbox 0.052 m and RTAB-Map 0.200 m: within the spread above for the
+first two, but RTAB-Map's single run was its best case. With height, mfslam's
+full 4-DoF ATE is 0.051-0.066 m (z RMSE 0.040-0.060 m). The 0.5 % unlabelled
+samples are lift rides.
 
 What this shows, and what it does not:
 
@@ -169,10 +178,10 @@ What this shows, and what it does not:
   the ride are still in view after it. Its cost is the one merged map (the
   three floors drawn on top of each other, no floor labels, nothing a planner
   could use per floor), twice mfslam's ATE and ten times its yaw error.
-- RTAB-Map (2D ICP mode) stays within 0.5 m but its merged grid is blurred
-  (precision 0.54). We did not study why beyond these numbers.
-- One run per system; the numbers have run-to-run spread of a few millimetres
-  for mfslam (core simulator: section 1).
+- RTAB-Map (2D ICP mode) varies a lot from run to run (ATE 0.22 to 1.50 m)
+  and its merged grid is blurred. We did not study why beyond these numbers.
+- mfslam's run-to-run spread is a few millimetres; its lead over slam_toolbox
+  (0.030 vs 0.051 m) is larger than either spread.
 
 The robot also carries an optional 16-ring 3D LiDAR (`lidar3d:=true`, cloud on
 `/points`), used only by StrataSLAM (section 5).
@@ -210,9 +219,11 @@ the floor's map are right while it is still driving.
 
 How to read this:
 
-- One run, default settings: StrataSLAM was not tuned for this simulator,
+- Default settings: StrataSLAM was not tuned for this simulator,
   and the numbers say how it does out of the box on this tour, not how well
-  it can do.
+  it can do. Over 5 runs (section 4 table) its ATE is 0.28 ± 0.09 m and its
+  floor labels 55 ± 17 %: in every run the ride down ended on a "new level"
+  (labelled -1 or 3) instead of floor 0, the same mistake as in the run above.
 - The richer sensor did not help here. Our reading of why (not tested): the simulated building is made of
   vertical walls on flat floors, the case a 2D LiDAR handles well; the extra
   rings mostly see the same walls. A real building (stairs, clutter, uneven

@@ -41,3 +41,10 @@ Work top to bottom. Each item should end with code that builds and tests that pa
 - [x] Rendered 3D demo video: Blender scene and one-command script (`scripts/demo3d/`), to render on a GPU
 - [x] Results write-up for the paper (`docs/results.md`)
 - [ ] ~~Real robot test in an INSAT building~~ dropped: the project is evaluated in simulation only (decided 2026-12-15)
+
+## M6 – Workshop paper
+- [x] Repeat the Gazebo tour over 5 seeds per system, mean ± spread (`docs/results.md` section 4)
+- [ ] Public real multi-floor data: MIT Stata Center logs (PR2, 2D base laser, lift rides; `eval/real/`, `Real data` workflow)
+- [ ] Second Gazebo building with stairs
+- [ ] StrataSLAM set up fairly, its maps scored
+- [ ] Paper draft and venue list

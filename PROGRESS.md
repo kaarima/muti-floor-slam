@@ -2,6 +2,13 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-16
+- Goal: a workshop paper (ROADMAP M6).
+- Done: Gazebo tour over 5 seeds per system (`seed` launch argument, `seeds` workflow input, `eval/aggregate_runs.py`; Benchmark run 49779606895). ATE RMSE mean ± sd: mfslam 0.030 ± 0.004 m, slam_toolbox 0.051 ± 0.003, RTAB-Map 0.91 ± 0.53 (single run earlier: 0.200, its best case), StrataSLAM 0.28 ± 0.09 with floor labels 55 ± 17 %.
+- Done: real data pipeline for the MIT Stata Center logs (`eval/real/`, `core/tools/run_dataset.cpp`, `Real data` workflow). The PR2 has no barometer: height from the torso IMU with zero-velocity updates while the wheels are still. First log (2012-01-27-07-37-01, floors 2-3-2): the IMU height shows the lift rides (+5.19 m, -5.19 m).
+- Found: the floor tracker's slope summed t^2 on absolute stamps; with Unix time (~1.3e9 s) it lost all precision and never saw a floor change on logged data (the simulators start at t = 0). Fixed (times relative to the newest sample), with a test.
+- Next: Stata logs with the fix, more logs, stairs building, StrataSLAM fair setup, draft.
+
 ## 2026-12-15 (part 3)
 - Done: Gazebo baselines, StrataSLAM, 3D video setup (ROADMAP M5).
   - Gazebo full tour (Benchmark run 49578646798): mfslam ATE 0.026 m, yaw 0.27 deg, floors 99.4 %, map 0.970 per floor; slam_toolbox 0.052 m, 2.80 deg, one merged map 0.960; RTAB-Map 0.200 m, merged map 0.563; wheel odometry 5.98 m. In this building slam_toolbox keeps its heading through the lift (shared outer walls, open platform); its cost is the merged map and no floor labels.
