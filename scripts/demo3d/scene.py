@@ -261,15 +261,21 @@ def time_group(name, size, mat, path=False, radius=0.03):
         attr2.data_type = 'FLOAT'
         attr2.inputs['Name'].default_value = 'appear'
         cap = n.new('GeometryNodeCaptureAttribute')
-        cap.data_type = 'FLOAT'
+        if hasattr(cap, 'capture_items'):
+            cap.capture_items.new('FLOAT', 'appear')
+        else:
+            cap.data_type = 'FLOAT'
         cap.domain = 'POINT'
+        # 4.0/4.1 have one hidden socket per type; take the enabled float one.
+        cap_in = next(s for s in cap.inputs[1:] if s.enabled)
+        cap_out = next(s for s in cap.outputs[1:] if s.enabled)
         L.new(delete.outputs[0], cap.inputs['Geometry'])
-        L.new(attr2.outputs['Attribute'], cap.inputs[1])
+        L.new(attr2.outputs['Attribute'], cap_in)
         L.new(cap.outputs['Geometry'], inst.inputs['Points'])
         sub = n.new('ShaderNodeMath')
         sub.operation = 'SUBTRACT'
         L.new(t.outputs[0], sub.inputs[0])
-        L.new(cap.outputs[1], sub.inputs[1])
+        L.new(cap_out, sub.inputs[1])
         store = n.new('GeometryNodeStoreNamedAttribute')
         store.data_type = 'FLOAT'
         store.domain = 'INSTANCE'
