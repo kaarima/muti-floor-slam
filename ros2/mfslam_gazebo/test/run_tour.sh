@@ -4,6 +4,7 @@
 # SYSTEM: mfslam | slam_toolbox | rtabmap | strataslam. ROUTE: short | full.
 # strataslam needs STRATASLAM_PROFILE (a ground_lidar profile on /points with
 # output.publish_tf: false); its saved map is copied to OUTPUT_DIR/strataslam_map.
+# SEED (environment, default 0) seeds Gazebo's random numbers (sensor noise).
 # Writes OUTPUT_DIR/{estimate.tum, ground_truth.tum, floors.csv, launch.log}.
 # Exit status 0 if the tour finished.
 set -uo pipefail
@@ -20,7 +21,7 @@ case "$system" in
   *) echo "unknown system $system"; exit 2 ;;
 esac
 ros2 launch mfslam_gazebo building.launch.py gui:=false rviz:=false tour:=true tour_route:="$route" \
-  record:="$out" "${args[@]}" > "$log" 2>&1 &
+  record:="$out" seed:="${SEED:-0}" "${args[@]}" > "$log" 2>&1 &
 pid=$!
 
 echo "[$system/$route] waiting for the tour to finish (log: $log)"

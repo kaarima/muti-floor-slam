@@ -4,7 +4,7 @@ ros2 launch mfslam_gazebo building.launch.py [slam:=true] [tour:=true] [tour_rou
                                             [record:=DIR] [rviz:=true] [gui:=true]
                                             [baseline:=slam_toolbox|rtabmap slam:=false]
                                             [baseline:=strataslam lidar3d:=true strataslam_profile:=FILE
-                                             slam:=false]
+                                             slam:=false] [seed:=N]
 
 Starts Gazebo with worlds/office_building.sdf, spawns the robot on floor 0,
 bridges /scan /imu /pressure /odom /tf /cmd_vel /lift/cmd_vel
@@ -12,6 +12,8 @@ bridges /scan /imu /pressure /odom /tf /cmd_vel /lift/cmd_vel
 the static base_link -> laser transform and optionally starts mfslam_node,
 RViz and the scripted tour (which also drives the lift). With lidar3d:=true
 the robot also carries a 16-ring 3D LiDAR (cloud on /points, frame lidar3d).
+seed:=N (N > 0) seeds Gazebo's random numbers, so each repeat of the tour gets
+its own sensor noise; 0 keeps Gazebo's default.
 """
 
 from launch import LaunchDescription
@@ -49,8 +51,11 @@ def generate_launch_description():
     record = LaunchConfiguration('record')
     baseline = LaunchConfiguration('baseline')
     lidar3d = LaunchConfiguration('lidar3d')
+    seed = LaunchConfiguration('seed')
 
-    gz_args = PythonExpression(["'-r ' + ('' if '", gui, "' == 'true' else '-s --headless-rendering ') + '", world, "'"])
+    gz_args = PythonExpression(["'-r ' + ('' if '", gui, "' == 'true' else '-s --headless-rendering ') + "
+                                "('' if int('", seed, "') == 0 else '--seed ' + str(int('", seed, "')) + ' ') + '",
+                                world, "'"])
 
     return LaunchDescription([
         DeclareLaunchArgument('slam', default_value='true', description='Start mfslam_node'),
@@ -63,6 +68,8 @@ def generate_launch_description():
                               description="'slam_toolbox', 'rtabmap' or 'strataslam' to run it instead "
                                           "of mfslam (use with slam:=false; strataslam needs lidar3d:=true)"),
         DeclareLaunchArgument('lidar3d', default_value='false', description='Mount the 16-ring 3D LiDAR'),
+        DeclareLaunchArgument('seed', default_value='0',
+                              description="Gazebo random seed (sensor noise); 0 keeps Gazebo's default"),
         DeclareLaunchArgument('strataslam_profile', default_value='',
                               description='StrataSLAM profile (ground_lidar with /points)'),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', PathJoinSubstitution([pkg, 'models'])),

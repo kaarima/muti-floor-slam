@@ -3,7 +3,9 @@
 #   ros2/mfslam_gazebo/test/benchmark.sh [ROUTE=full] [OUTPUT_DIR=benchmark] [SYSTEM...]
 # SYSTEMs default to mfslam slam_toolbox rtabmap, plus strataslam when it is
 # installed and STRATASLAM_PROFILE is set. The CI workflow runs one system per
-# job and compares at the end (eval/compare.py on every */planar.json).
+# job and compares at the end (eval/compare.py on every */planar.json; with
+# several seeds, eval/aggregate_runs.py on seed_*/*/planar.json).
+# SEED (environment) seeds Gazebo's sensor noise; see run_tour.sh.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 evaldir="$here/../../../eval"

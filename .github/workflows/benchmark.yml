@@ -1,7 +1,8 @@
 name: Benchmark
 # mfslam vs baselines on the Gazebo multi-floor building. Slow (one full tour
 # per system), so it runs on demand and weekly, not on every push. One job per
-# system, in parallel; the last job puts the results in one table.
+# system and seed, in parallel; the last job puts the results in one table
+# (with several seeds: mean and spread per system, eval/aggregate_runs.py).
 on:
   workflow_dispatch:
     inputs:
@@ -11,6 +12,9 @@ on:
       systems:
         description: 'Systems to run, as a JSON list'
         default: '["mfslam", "slam_toolbox", "rtabmap", "strataslam"]'
+      seeds:
+        description: 'Gazebo seeds, one tour per seed and system, as a JSON list (0: Gazebo default)'
+        default: '[0]'
   schedule:
     - cron: '23 3 * * 1'
 
@@ -23,6 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         system: ${{ fromJSON(github.event.inputs.systems || '["mfslam", "slam_toolbox", "rtabmap", "strataslam"]') }}
+        seed: ${{ fromJSON(github.event.inputs.seeds || '[0]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
@@ -92,15 +97,16 @@ jobs:
           if [ "${{ matrix.system }}" = strataslam ]; then
             strataslam doctor "$STRATASLAM_PROFILE" || true
           fi
-          ros2/mfslam_gazebo/test/benchmark.sh "${{ github.event.inputs.route || 'full' }}" \
-            "$GITHUB_WORKSPACE/benchmark" "${{ matrix.system }}"
-          cp "$GITHUB_WORKSPACE"/strataslam_*.* "$GITHUB_WORKSPACE/benchmark/${{ matrix.system }}/" 2>/dev/null || true
-          cat "$GITHUB_WORKSPACE/benchmark/comparison.md" >> "$GITHUB_STEP_SUMMARY"
+          out="$GITHUB_WORKSPACE/benchmark/seed_${{ matrix.seed }}"
+          SEED=${{ matrix.seed }} ros2/mfslam_gazebo/test/benchmark.sh "${{ github.event.inputs.route || 'full' }}" \
+            "$out" "${{ matrix.system }}"
+          cp "$GITHUB_WORKSPACE"/strataslam_*.* "$out/${{ matrix.system }}/" 2>/dev/null || true
+          cat "$out/comparison.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload run
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: benchmark-${{ matrix.system }}
+          name: benchmark-${{ matrix.system }}-seed${{ matrix.seed }}
           path: benchmark
           if-no-files-found: ignore
 
@@ -118,10 +124,16 @@ jobs:
       - name: Compare
         run: |
           shopt -s nullglob
-          results=(benchmark/*/planar.json)
+          results=(benchmark/seed_*/*/planar.json)
           if [ ${#results[@]} -eq 0 ]; then echo "no finished tour" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; fi
-          python3 eval/compare.py "${results[@]}" --title "Gazebo office building, ${{ github.event.inputs.route || 'full' }} tour" \
-            | tee benchmark/comparison.md >> "$GITHUB_STEP_SUMMARY"
+          title="Gazebo office building, ${{ github.event.inputs.route || 'full' }} tour"
+          seeds=(benchmark/seed_*/)
+          if [ ${#seeds[@]} -eq 1 ]; then
+            python3 eval/compare.py "${results[@]}" --title "$title" | tee benchmark/comparison.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            python3 eval/aggregate_runs.py "${results[@]}" --title "$title, ${#seeds[@]} seeds" \
+              --json benchmark/aggregate.json | tee benchmark/comparison.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: benchmark
