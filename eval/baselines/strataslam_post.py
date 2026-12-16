@@ -13,7 +13,9 @@ estimate.tum, ground_truth.tum, floors.csv and strataslam_map/ (its saved map).
    RUN_DIR/same_level.txt ("A,B score" per line), for evaluate.py --same-floor.
 2. 2D maps. Its maps are 3D point clouds, one per floor. Each floor's cloud
    is cut to a horizontal slice (0.2 to 1.5 m above that floor's ground, the
-   height band the walls and furniture of the building fill) and drawn as an
+   height band the walls and furniture of the building fill), placed in the
+   map frame by the floor's saved placement (metadata.yaml: theta, t; the
+   floor clouds are kept in each floor's own frame) and drawn as an
    occupancy grid (0.05 m; a cell is occupied with 3 points or more), written
    to RUN_DIR/maps/floor_<id>.yaml. The clouds come from the saved map
    directory, after `strataslam export` when the map holds no PCD files.
@@ -155,6 +157,65 @@ def ground_height(z):
     return float(0.5 * (edges[k] + edges[k + 1]))
 
 
+def floor_placement(floor_dir):
+    """(theta, t) from a floor's metadata.yaml, or None."""
+    path = os.path.join(floor_dir, 'metadata.yaml')
+    if not os.path.exists(path):
+        return None
+    text = open(path).read()
+    th = re.search(r'^\s*theta:\s*([-+\d.eE]+)', text, re.M)
+    t = re.search(r'^\s*t:\s*\[([^\]]*)\]', text, re.M)
+    if not th or not t:
+        return None
+    return float(th.group(1)), np.array([float(v) for v in t.group(1).split(',')])
+
+
+def place(xyz, placement):
+    if placement is None:
+        return xyz
+    th, t = placement
+    c, s = np.cos(th), np.sin(th)
+    out = xyz.copy()
+    out[:, 0] = c * xyz[:, 0] - s * xyz[:, 1] + t[0]
+    out[:, 1] = s * xyz[:, 0] + c * xyz[:, 1] + t[1]
+    out[:, 2] = xyz[:, 2] + t[2]
+    return out
+
+
+def floor_keyframes(floor_dir):
+    """Keyframe rows of keyframes.csv (id, stamp_ns, session, x, y, z, ...), floor frame."""
+    path = os.path.join(floor_dir, 'keyframes.csv')
+    if not os.path.exists(path):
+        return None
+    kf = np.loadtxt(path, delimiter=',', skiprows=1, ndmin=2)
+    return kf if len(kf) else None
+
+
+def height_above_ground(xyz, kf, ground_offset, chunk=20000):
+    """Each point's height above the floor under the nearest keyframe: the
+    keyframe's z (the base) plus the base's own height above the floor
+    (ground_offset, negative). Follows the floor if its z drifts."""
+    kxy, kz = kf[:, 3:5], kf[:, 5]
+    h = np.empty(len(xyz))
+    for i in range(0, len(xyz), chunk):
+        p = xyz[i:i + chunk, :2]
+        d = ((p[:, None, :] - kxy[None, :, :]) ** 2).sum(axis=2)
+        h[i:i + chunk] = xyz[i:i + chunk, 2] - (kz[np.argmin(d, axis=1)] + ground_offset)
+    return h
+
+
+def base_height(xyz, kf):
+    """Floor height relative to the base frame: the densest 0.05 m bin of the
+    points' heights relative to their nearest keyframe, within 0.6 m below it."""
+    rel = height_above_ground(xyz, kf, 0.0)
+    rel = rel[(rel > -0.6) & (rel < 0.05)]
+    if len(rel) < 50:
+        return -0.1
+    hist, edges = np.histogram(rel, bins=np.arange(-0.6, 0.051, 0.05))
+    k = int(np.argmax(hist))
+    return float(0.5 * (edges[k] + edges[k + 1]))
+
+
 def grid_from_points(xy, resolution=0.05, min_points=3):
     lo = xy.min(axis=0) - 0.5
     hi = xy.max(axis=0) + 0.5
@@ -269,14 +330,38 @@ def main():
               f'z {xyz[:, 2].min():.2f}..{xyz[:, 2].max():.2f}' if len(xyz) else f'{path}: empty')
         if not len(xyz):
             continue
+        floor_dir = os.path.dirname(path)
+        while floor_dir.startswith(map_dir) and floor_of_file(os.path.basename(floor_dir)) is None:
+            floor_dir = os.path.dirname(floor_dir)
+        kf = floor_keyframes(floor_dir)
+        if kf is not None:
+            g = base_height(xyz, kf)
+            h = height_above_ground(xyz, kf, g)
+            how = f'floor {g:+.2f} m from the base, per nearest keyframe ({len(kf)})'
+        else:
+            g = ground_height(xyz[:, 2])
+            h = xyz[:, 2] - g
+            how = f'floor at z {g:.2f} (densest bin)'
+        band = xyz[(h > 0.2) & (h < 1.5)]
+        pl = floor_placement(floor_dir)
+        band = place(band, pl)
+        print(f'floor {k}: {how}, placement {pl[0]:.4f} rad, t {np.round(pl[1], 3).tolist()}'
+              if pl else f'floor {k}: {how}, no placement')
+        if kf is not None and est is not None and len(est):
+            pk = place(kf[:, 3:6], pl)
+            ts = kf[:, 1] * 1e-9
+            j = np.clip(np.searchsorted(est[:, 0], ts), 0, len(est) - 1)
+            ok = np.abs(est[j, 0] - ts) < 0.2
+            if ok.any():
+                err = np.linalg.norm(pk[ok, :2] - est[j[ok], 1:3], axis=1)
+                print(f'floor {k}: placed keyframes vs estimate, {ok.sum()} matched, xy gap median '
+                      f'{np.median(err):.3f} m, max {err.max():.3f} m')
         k = join.get(k, k)
-        per_floor.setdefault(k, []).append(xyz)
+        per_floor.setdefault(k, []).append(band)
     os.makedirs(os.path.join(d, 'maps'), exist_ok=True)
     for k, parts in sorted(per_floor.items()):
-        xyz = np.concatenate(parts)
-        g = ground_height(xyz[:, 2])
-        band = xyz[(xyz[:, 2] > g + 0.2) & (xyz[:, 2] < g + 1.5)]
-        print(f'floor {k}: ground at z {g:.2f}, {len(band)} points in the 0.2-1.5 m band')
+        band = np.concatenate(parts)
+        print(f'floor {k}: {len(band)} points in the 0.2-1.5 m band')
         if len(band) < 100:
             continue
         name = f'floor_{k}' if k >= 0 else f'floor_m{-k}'

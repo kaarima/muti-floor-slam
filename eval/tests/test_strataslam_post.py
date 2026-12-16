@@ -69,3 +69,21 @@ def test_slice_finds_the_ground_and_draws_the_walls():
     grid = sp.grid_from_points(band[:, :2])
     occ = grid.centers(grid.cells == sp.OCCUPIED)
     assert len(occ) > 100 and np.all(np.abs(occ[:, 1] - 5.0) < 0.1)
+
+
+def test_floor_frame_placed_in_the_map(tmp_path):
+    f = tmp_path / 'floor_001'
+    f.mkdir()
+    (f / 'metadata.yaml').write_text('floor_id: 1\nplacement:\n  theta: 1.5707963\n  t: [1, 2, 3]\n')
+    th, t = sp.floor_placement(str(f))
+    assert abs(th - np.pi / 2) < 1e-6 and np.allclose(t, [1, 2, 3])
+    assert np.allclose(sp.place(np.array([[1.0, 0.0, 0.5]]), (th, t)), [[1, 3, 3.5]], atol=1e-6)
+    (f / 'keyframes.csv').write_text('id,stamp_ns,session,x,y,z,qx,qy,qz,qw\n'
+                                     '1,0,0,0,0,0.3,0,0,0,1\n2,0,0,10,0,0.8,0,0,0,1\n')
+    kf = sp.floor_keyframes(str(f))
+    # the floor is 0.1 m under the base, which drifts up 0.5 m along x
+    xyz = np.array([[0.5, 0, 0.2], [9.5, 0, 0.7], [9.5, 1, 1.7]])
+    assert np.allclose(sp.height_above_ground(xyz, kf, -0.1), [0.0, 0.0, 1.0])
+    floor = np.column_stack([np.r_[np.linspace(0, 1, 200), np.linspace(9, 10, 200)], np.zeros(400),
+                             np.r_[np.full(200, 0.2), np.full(200, 0.7)]])
+    assert abs(sp.base_height(floor, kf) - (-0.1)) < 0.05
