@@ -324,12 +324,15 @@ unchanged by it (no planar motion in a lift).
 |---|---|---|---|---|---|---|---|
 | Wheel odometry | 9.334 | 9.340 | 60.28 | 2.07 | n/a | 0.063 | 0.059 |
 | 2D SLAM, one map (floor-unaware) | **0.031** | **0.045** | **0.18** | **0.72** | n/a | **0.964** | **0.952** |
-| mfslam without loop closure | 0.060 | 0.150 | 0.38 | 0.80 | 87.5 % (98.3 %) | 0.918 | 0.533 |
-| mfslam without grid prior | 0.080 | 0.296 | 0.49 | 0.76 | 87.5 % (98.3 %) | 0.670 | 0.315 |
-| mfslam | 0.050 | 0.134 | 0.37 | 0.84 | 87.5 % (98.3 %) | 0.946 | 0.479 |
+| mfslam without loop closure | 0.060 | 0.133 | 0.38 | 0.80 | 87.5 % (98.3 %) | 0.924 | 0.573 |
+| mfslam without grid prior | 0.080 | 0.296 | 0.50 | 0.76 | 87.5 % (98.3 %) | 0.673 | 0.315 |
+| mfslam | 0.050 | 0.134 | 0.41 | 0.84 | 87.5 % (98.3 %) | 0.940 | 0.483 |
 
 Medians over seeds (floor labels: worst seed, online; in brackets, at the
-arrival times the tracker refines afterwards).
+arrival times the tracker refines afterwards). Rerun with the floor tracker of
+section 8 (drift correction, adaptive windows): same trajectories, map scores
+within 0.01 of the first run except the worst map without loop closure
+(0.533 -> 0.573).
 
 - Floors: the visited sequence is right on all 5 seeds (0, 1, 2, 3, 1, 0).
   Online labels lose the 15 s wait after each stair arrival (87.5 %); with the
@@ -347,6 +350,100 @@ arrival times the tracker refines afterwards).
   they share (the stairwell, the outer walls) is the missing piece.
 - The building-grid prior matters more here than in section 1 (worst seed
   0.296 m without it, 0.134 m with it).
+
+## 8. Barometer noise and drift (core simulator, 5 seeds)
+
+How much the barometer can be off before the floor labels go wrong.
+`eval/baro_sweep.py` runs mfslam with the barometer's white noise changed
+(0.05 to 0.6 m at 20 Hz, drift 2 m/h) and then its weather-like drift changed
+(0 to 50 m/h, noise 0.15 m), in both buildings. 1 hPa is about 8 m of height;
+a fast weather change is 1-2 hPa per hour (8-16 m/h); a consumer barometer
+has 0.05-0.1 m of noise after its own filtering, 0.3 m and more without it.
+
+First run (floor tracker of sections 1-7: fixed windows, no drift correction):
+
+| building | barometer | floor labels, median (worst seed) | sequence right | ATE xy (m), median | keyframes |
+|---|---|---|---|---|---|
+| lift | 0.15 m, 2 m/h | 99.4 % (99.4 %) | 5/5 | 0.016 | 666 |
+| lift | 0.3 m | 88.4 % (73.3 %) | 5/5 | 0.077 | 136 |
+| lift | 0.45 m | 55.5 % (46.0 %) | 2/5 | 0.160 | 48 |
+| lift | 0.6 m | 45.2 % (33.5 %) | 3/5 | 0.153 | 24 |
+| lift | 50 m/h | 99.5 % (84.1 %) | 4/5 | 0.017 | 649 |
+| stairs | 0.15 m, 2 m/h | 87.5 % (87.5 %) | 5/5 | 0.050 | 922 |
+| stairs | 0.3 m | 72.0 % (68.8 %) | 3/5 | 0.174 | 186 |
+| stairs | 0.45 m | 52.4 % (30.7 %) | 0/5 | 0.198 | 38 |
+| stairs | 0.6 m | 40.4 % (25.8 %) | 0/5 | 0.331 | 22 |
+| stairs | 20 m/h | 68.3 % (68.3 %) | 0/5 | 0.085 | 903 |
+| stairs | 50 m/h | 68.2 % (66.9 %) | 0/5 | 0.080 | 902 |
+
+Two failures:
+
+- **Noise.** The vertical speed is the slope over 2 s. For white noise sigma
+  at rate r, the slope over T seconds has a standard deviation of
+  sigma * sqrt(12 / (r T^3)), 0.14 m/s for 0.5 m at 20 Hz: the same as the
+  0.15 m/s that opens a transition. The tracker then believes the robot is
+  between floors most of the time, and mfslam makes no keyframes while it
+  does (24 instead of 666), so its map and its trajectory go too.
+- **Drift on stairs.** The height change of a transition compares the level
+  before with the level after. On the switchback stair they are about a
+  minute apart (the climb, the landings and the 15 s wait), so 20 m/h of
+  drift adds 0.3 m to every floor change. Climbing floor by floor and then
+  going down three floors in one go, the error adds up until the last level
+  no longer matches (tolerance 0.8 m) and a new floor is created. Lift rides
+  are short, so the lift building takes 20 m/h.
+
+Fixes in `FloorTracker` (both on by default; `floor_adaptive_windows` in the
+ROS 2 node, `--fixed-windows` in `mfslam_run_sim`):
+
+- **Noise-adaptive windows.** While the robot is level, the noise is estimated
+  from consecutive samples (median absolute difference / (0.6745 sqrt 2), last
+  30 s) and the rate from the median sample interval. Both slope windows are
+  lengthened until their noise is at most a third of the threshold they are
+  compared with (v_start 0.15 m/s, v_end 0.06 m/s), up to 8 s and 15 s. At
+  0.15 m and 20 Hz the defaults (2 s, 4 s) already meet this, so sections 1-7
+  are unchanged. A transition that has not moved half a floor no longer waits
+  for the 15 s landing time before it closes (it is noise, not a landing).
+- **Drift correction.** On a floor the true height is constant, so the slope
+  of the altitude over the last 120 s on that floor (at least 30 s) is the
+  drift. The height change of a transition is corrected by the drift over the
+  time between the middles of the two level averages. The history starts
+  again on each new floor.
+
+With both (`eval/baro_sweep.py`, 5 seeds per setting):
+
+| building | barometer | floor labels, median (worst seed) | sequence right | ATE xy (m), median | keyframes |
+|---|---|---|---|---|---|
+| lift | 0.05 m | 99.5 % (99.5 %) | 5/5 | 0.015 | 670 |
+| lift | 0.15 m | 99.4 % (99.4 %) | 5/5 | 0.016 | 667 |
+| lift | 0.3 m | 98.8 % (98.7 %) | 5/5 | 0.015 | 645 |
+| lift | 0.45 m | 97.8 % (97.7 %) | 5/5 | 0.017 | 620 |
+| lift | 0.6 m | 96.9 % (96.8 %) | 5/5 | 0.021 | 616 |
+| lift | 0 / 8 / 20 / 50 m/h | 99.4-99.5 % (99.4 %) | 5/5 | 0.016-0.018 | 666 |
+| stairs | 0.05 m | 87.5 % (87.5 %) | 5/5 | 0.061 | 929 |
+| stairs | 0.15 m | 87.5 % (87.5 %) | 5/5 | 0.050 | 923 |
+| stairs | 0.3 m | 86.0 % (85.5 %) | 5/5 | 0.077 | 891 |
+| stairs | 0.45 m | 86.2 % (85.5 %) | 5/5 | 0.075 | 891 |
+| stairs | 0.6 m | 85.7 % (85.4 %) | 5/5 | 0.052 | 893 |
+| stairs | 0 / 8 / 20 m/h | 87.5 % (87.5 %) | 5/5 | 0.050-0.055 | 922-925 |
+| stairs | 50 m/h | 87.3 % (86.2 %) | 5/5 | 0.065 | 920 |
+
+- The floor sequence is right in every run, up to 0.6 m of noise and 50 m/h of
+  drift. The labels lose 1-3 points at high noise because the longer windows
+  confirm each change later (the score gives 5 s of grace).
+- With fixed windows and drift correction only, the stairs building takes
+  20 m/h (5/5 sequences) but not the noise (0/5 from 0.45 m): the two fixes
+  answer the two failures separately.
+- Stairs labels stay at 87.5 % online for the reason in section 7 (the 15 s
+  wait after each stair arrival); 98.3 % at the refined arrival times.
+- Unit tests: `testNoisyBarometer` (0.5 m noise: three rides right, level
+  over 85 % of the time, noise estimated within 0.1 m) and `testDriftOnStairs`
+  (30 m/h: without the correction the descent opens a new floor).
+
+**Run time.** Processing per LiDAR scan (barometer samples included), one
+core of the CI-class Xeon, over all sweep runs: median 0.25-0.31 ms, mean
+0.8-0.9 ms, 95th percentile 2.6-5.6 ms, worst 80 ms (an optimisation after a
+loop closure); at 10 Hz this is under 1 % of one core on average
+(`timing.txt` from `mfslam_run_sim`).
 
 ## Demo
 
@@ -377,6 +474,7 @@ eval/sim_benchmark.py --out sim_benchmark              # section 1 (seeds 1-5)
 eval/sim_benchmark.py --out sim_benchmark_identical --identical --seeds 1 2 3 --systems odometry slam2d mfslam
 eval/floor_id_benchmark.py --out floor_id              # section 3
 eval/sim_benchmark.py --out sim_benchmark_stairs --stairs --systems odometry slam2d mfslam_noloops mfslam_nogrid mfslam  # section 7
+eval/baro_sweep.py --out baro_sweep && eval/baro_sweep.py --stairs --out baro_sweep_stairs   # section 8 (--fixed-windows: before)
 mfslam_run_sim run 1 --save-scans && scripts/render_demo.py run demo.mp4
 # sections 4 and 5: Actions -> Benchmark -> Run workflow (route full; systems, e.g. ["mfslam","strataslam"])
 scripts/demo3d/render.sh demo3d_out                    # the 3D video (Blender; a GPU helps)

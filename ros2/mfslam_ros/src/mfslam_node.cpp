@@ -77,6 +77,7 @@ class MfslamNode : public rclcpp::Node {
     params_.floor.min_floor_dz = declare_parameter<double>("min_floor_height_change", params_.floor.min_floor_dz);
     params_.floor.level_tolerance = declare_parameter<double>("floor_level_tolerance", params_.floor.level_tolerance);
     params_.floor.v_start = declare_parameter<double>("floor_vertical_speed_start", params_.floor.v_start);
+    params_.floor.adaptive_windows = declare_parameter<bool>("floor_adaptive_windows", params_.floor.adaptive_windows);
 
     tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
     tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);

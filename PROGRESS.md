@@ -2,6 +2,13 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-17
+- Done: barometer noise and drift test (`eval/baro_sweep.py`, `mfslam_run_sim --baro-noise --baro-drift`; `docs/results.md` section 8) and time per scan (`timing.txt`).
+- Found: from 0.3 m of noise the 2 s vertical-speed slope crossed its threshold while level, so the tracker sat "between floors" and SLAM made almost no keyframes (lift building at 0.6 m: 45 % labels, 24 keyframes). On the stairs, 20 m/h of drift added up over the floors until the descent opened a new floor (0/5 sequences).
+- Fixed in `FloorTracker`: noise estimated while level, slope windows lengthened to keep their noise at a third of the thresholds; drift measured on each floor and taken out of dz; a transition that has not moved half a floor skips the landing wait. Tests `testNoisyBarometer`, `testDriftOnStairs`. Floor sequence right in every run up to 0.6 m and 50 m/h, both buildings; sections 1-7 unchanged at the default barometer (stairs map scores within 0.01).
+- Run time: median 0.3 ms, mean 0.9 ms per scan on one core.
+- Next: rerun the Gazebo and Stata workflows with the new tracker; paper at 6 pages.
+
 ## 2026-12-16
 - Goal: a workshop paper (ROADMAP M6).
 - Done: Gazebo tour over 5 seeds per system (`seed` launch argument, `seeds` workflow input, `eval/aggregate_runs.py`; Benchmark run 49779606895). ATE RMSE mean ± sd: mfslam 0.030 ± 0.004 m, slam_toolbox 0.051 ± 0.003, RTAB-Map 0.91 ± 0.53 (single run earlier: 0.200, its best case), StrataSLAM 0.28 ± 0.09 with floor labels 55 ± 17 %.

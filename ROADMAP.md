@@ -47,4 +47,5 @@ Work top to bottom. Each item should end with code that builds and tests that pa
 - [ ] Public real multi-floor data: MIT Stata Center logs (PR2, 2D base laser, lift rides; `eval/real/`, `Real data` workflow). First log done (`docs/results.md` section 6); the large logs wait on Google Drive
 - [x] Second building with stairs (core simulator; `docs/results.md` section 7)
 - [x] StrataSLAM set up fairly, its maps scored (`docs/results.md` section 5)
+- [x] Barometer noise and drift test; noise-adaptive windows and drift correction in the floor tracker (`docs/results.md` section 8)
 - [ ] Paper draft and venue list

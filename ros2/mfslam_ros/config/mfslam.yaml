@@ -39,3 +39,5 @@ mfslam:
     min_floor_height_change: 1.5
     floor_level_tolerance: 0.8
     floor_vertical_speed_start: 0.15
+    # Lengthen the vertical-speed windows when the barometer is noisy (0.3 m and up)
+    floor_adaptive_windows: true

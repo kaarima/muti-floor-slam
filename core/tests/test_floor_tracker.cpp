@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <iostream>
 #include <vector>
 
@@ -184,6 +185,78 @@ void testBarometricAltitude() {
   CHECK(barometricAltitude(94900.0, 95000.0) > 8.0);
 }
 
+void testNoisyBarometer() {
+  // A cheap barometer (0.5 m white noise at 20 Hz): with the default windows
+  // the 2 s slope crosses v_start while the robot is level. The adapted
+  // windows must keep it level on floors and still find every ride.
+  for (std::uint32_t seed = 1; seed <= 5; ++seed) {
+    ScenarioBuilder b(Pose4D(0, 0, 0, 0));
+    for (int k = 0; k < 2; ++k) b.drive({20, 0}).drive({20, 8}).drive({0, 8}).drive({0, 0});
+    b.wait(5).elevator(3.0).wait(5);
+    for (int k = 0; k < 2; ++k) b.drive({20, 0}).drive({0, 0});
+    b.wait(5).elevator(3.0).wait(5).drive({20, 0}).drive({0, 0}).wait(5).elevator(-6.0).wait(5);
+    b.drive({20, 0}).drive({0, 0});
+    BarometerConfig baro;
+    baro.seed = seed;
+    baro.noise_std = 0.5;
+    for (bool adaptive : {false, true}) {
+      FloorTrackerParams p;
+      p.adaptive_windows = adaptive;
+      FloorTracker tracker(p);
+      std::vector<int> trace;
+      const auto ev = run(b.samples(), baro, tracker, &trace);
+      const double level = std::count_if(trace.begin(), trace.end(), [](int f) { return f != -100; }) /
+                           static_cast<double>(trace.size());
+      std::cout << "noise 0.5 m seed " << seed << (adaptive ? " adaptive" : " fixed   ") << ": " << ev.size()
+                << " events, level " << 100 * level << " % of the time, windows " << tracker.slopeWindow() << " / "
+                << tracker.calmWindow() << " s, noise " << tracker.noiseStd() << " m\n";
+      if (!adaptive) continue;
+      CHECK(std::abs(tracker.noiseStd() - 0.5) < 0.1);
+      CHECK(ev.size() == 3);
+      if (ev.size() == 3) CHECK(ev[0].to_floor == 1 && ev[1].to_floor == 2 && ev[2].to_floor == 0);
+      CHECK(level > 0.85);  // the rides take about 10 % of the run
+    }
+  }
+}
+
+void testDriftOnStairs() {
+  // Three floors up a switchback stair one at a time, then all the way down
+  // without stopping, with 30 m/h of weather drift (a fast pressure change).
+  // Each transition, landings and the wait after them included, lasts tens
+  // of seconds, so dz alone is off by decimetres and the error adds up over
+  // the floors; the drift measured on each floor must correct it.
+  for (std::uint32_t seed = 1; seed <= 5; ++seed) {
+    ScenarioBuilder b(Pose4D(0, 0, 0, 0));
+    b.drive({30, 0}).drive({30, 10}).drive({0, 10}).drive({0, 0}).drive({30, 0}).drive({0, 0});
+    // One floor: two half flights and a landing, as on a switchback stair.
+    const auto flight = [&](double half) {
+      b.stairs({3, 0}, half, 0.3).drive({3, 3.5}, 0.4).stairs({0, 3.5}, half, 0.3).drive({0, 0}, 0.4);
+    };
+    for (int k = 0; k < 3; ++k) {
+      flight(1.5);
+      b.drive({30, 0}).drive({0, 0}).drive({30, 0}).drive({0, 0});
+    }
+    for (int k = 0; k < 3; ++k) flight(-1.5);
+    b.drive({30, 0}).drive({0, 0});
+    BarometerConfig baro;
+    baro.seed = seed;
+    baro.drift_rate = 30.0 / 3600;
+    for (bool compensate : {false, true}) {
+      FloorTrackerParams p;
+      p.drift_compensation = compensate;
+      FloorTracker tracker(p);
+      const auto ev = run(b.samples(), baro, tracker);
+      std::cout << "drift 30 m/h seed " << seed << (compensate ? " corrected" : " raw      ") << ":";
+      for (const auto& e : ev) std::cout << " [" << e.from_floor << "->" << e.to_floor << " dz " << e.dz << "]";
+      std::cout << "\n";
+      if (!compensate) continue;
+      CHECK(ev.size() == 4);
+      if (ev.size() == 4) CHECK(ev[0].to_floor == 1 && ev[1].to_floor == 2 && ev[2].to_floor == 3 && ev[3].to_floor == 0);
+      CHECK(tracker.levels().size() == 4);
+    }
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -194,5 +267,7 @@ int main() {
   testEventTiming();
   testNoFalseAlarms();
   testIrregularHeightsAndBasement();
+  testNoisyBarometer();
+  testDriftOnStairs();
   TEST_MAIN_END();
 }
