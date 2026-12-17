@@ -151,13 +151,22 @@ deviation over the 5 runs (`eval/aggregate_runs.py`):
 
 | system | ATE RMSE (m) | ATE max (m) | yaw RMSE (deg) | RPE (% of 1 m) | floor labels | map score (F1) |
 |---|---|---|---|---|---|---|
-| mfslam | **0.030 ± 0.004** | **0.091 ± 0.025** | **0.43 ± 0.30** | **1.49 ± 0.17** | **99.5 ± 0.1 %** (0-1-2-0 in all 5) | **0.970 ± 0.001** (one map per floor) |
+| mfslam | **0.032 ± 0.004** | **0.104 ± 0.020** | **0.45 ± 0.25** | **1.51 ± 0.19** | **99.4 ± 0.1 %** (0-1-2-0 in all 5) | **0.966 ± 0.006** (one map per floor) |
 | slam_toolbox | 0.051 ± 0.003 | 0.209 ± 0.030 | 2.77 ± 0.02 | 2.91 ± 0.05 | none | 0.956 ± 0.004 (one map for all floors) |
 | RTAB-Map | 0.91 ± 0.53 | 1.68 ± 0.79 | 5.7 ± 2.5 | 2.98 ± 0.40 | none | 0.39 ± 0.17 (one map for all floors) |
 | StrataSLAM (3D LiDAR, section 5) | 0.31 ± 0.08 | 0.69 ± 0.16 | 0.67 ± 0.24 | 4.11 ± 0.87 | 87.5 ± 10.4 % (0-1-2-0 in 4 of 5) | 0.70 ± 0.10 (one map per floor) |
 | wheel odometry | 5.98 | 9.24 | 10.6 | | none | |
 
-Per run, ATE RMSE (m): mfslam 0.025, 0.032, 0.034, 0.031, 0.026;
+mfslam's row is from Benchmark workflow run 50095936844 (commit 07ebccf, the
+floor tracker of section 8); the other systems' rows are from run 49779606895
+(commit 54411b0). mfslam on that earlier run: 0.030 ± 0.004 m, max 0.091 m,
+yaw 0.43 deg, RPE 1.49 %, 99.5 % labels, map 0.970 ± 0.001. At Gazebo's
+barometer noise (2 Pa, about 0.17 m) the new tracker keeps the default
+windows; the difference is in the spread of Gazebo runs, except floor 2 of
+seed 1 (map score 0.934, the others 0.951-0.973).
+
+Per run, ATE RMSE (m): mfslam 0.037, 0.032, 0.036, 0.029, 0.027 (earlier
+run: 0.025, 0.032, 0.034, 0.031, 0.026);
 slam_toolbox 0.051, 0.047, 0.051, 0.051, 0.055; RTAB-Map 1.495, 1.348, 0.615,
 0.217, 0.884; StrataSLAM 0.354, 0.369, 0.383, 0.279, 0.184 (its own 5 runs,
 Benchmark workflow run 49875618540, commit 17e937d, scored as section 5 says).
@@ -178,11 +187,11 @@ What this shows, and what it does not:
   the outer walls and the lift is an open platform, so the walls it saw before
   the ride are still in view after it. Its cost is the one merged map (the
   three floors drawn on top of each other, no floor labels, nothing a planner
-  could use per floor), twice mfslam's ATE and ten times its yaw error.
+  could use per floor), 1.6 times mfslam's ATE and six times its yaw error.
 - RTAB-Map (2D ICP mode) varies a lot from run to run (ATE 0.22 to 1.50 m)
   and its merged grid is blurred. We did not study why beyond these numbers.
 - mfslam's run-to-run spread is a few millimetres; its lead over slam_toolbox
-  (0.030 vs 0.051 m) is larger than either spread.
+  (0.032 vs 0.051 m) is larger than either spread.
 
 The robot also carries an optional 16-ring 3D LiDAR (`lidar3d:=true`, cloud on
 `/points`), used only by StrataSLAM (section 5).
@@ -212,8 +221,8 @@ Full tour, 5 runs (seeds 1-5; Benchmark workflow run 49875618540, commit
 | 5 | 0.184 | 0.460 | 81.9 % | 0-1-2-0 | 81.9 % | 0.671 / 0.762 / 0.591 |
 | mean ± sd | 0.31 ± 0.08 | 0.69 ± 0.16 | 87.5 ± 10.4 % | right in 4 of 5 | 91.1 ± 6.3 % | 0.70 ± 0.10 |
 
-mfslam on the same tour (section 4): 0.030 ± 0.004 m, 99.5 ± 0.1 % labels,
-0-1-2-0 in 5 of 5, map score 0.970 ± 0.001.
+mfslam on the same tour (section 4): 0.032 ± 0.004 m, 99.4 ± 0.1 % labels,
+0-1-2-0 in 5 of 5, map score 0.966 ± 0.006.
 
 How StrataSLAM is scored, to be fair to its design:
 

@@ -7,7 +7,8 @@ Newest entry first. Each entry: what was done, decisions, what's next.
 - Found: from 0.3 m of noise the 2 s vertical-speed slope crossed its threshold while level, so the tracker sat "between floors" and SLAM made almost no keyframes (lift building at 0.6 m: 45 % labels, 24 keyframes). On the stairs, 20 m/h of drift added up over the floors until the descent opened a new floor (0/5 sequences).
 - Fixed in `FloorTracker`: noise estimated while level, slope windows lengthened to keep their noise at a third of the thresholds; drift measured on each floor and taken out of dz; a transition that has not moved half a floor skips the landing wait. Tests `testNoisyBarometer`, `testDriftOnStairs`. Floor sequence right in every run up to 0.6 m and 50 m/h, both buildings; sections 1-7 unchanged at the default barometer (stairs map scores within 0.01).
 - Run time: median 0.3 ms, mean 0.9 ms per scan on one core.
-- Next: rerun the Gazebo and Stata workflows with the new tracker; paper at 6 pages.
+- Reruns with the new tracker: Stata log identical (Real data run 50095939149: 0.110 m, 2-3-2). Gazebo, 5 seeds (Benchmark run 50095936844): 0.032 ± 0.004 m, 99.4 % labels, 0-1-2-0 in all 5, map 0.966 ± 0.006 (earlier 0.030 m, 99.5 %, 0.970); `docs/results.md` section 4 updated.
+- Next: Stata large logs when the download quota allows.
 
 ## 2026-12-16
 - Goal: a workshop paper (ROADMAP M6).
