@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Adds the overlay to the rendered frames and encodes the video (step 3 of 3).
 
-  scripts/demo3d/finish.py PLAN.json FRAMES_DIR OUT.mp4 [--crf 18] [--title ...]
+  scripts/demo3d/finish.py PLAN.json FRAMES_DIR OUT.mp4 [--crf 23] [--maxrate 6M] [--title ...]
                            [--card LINE ...] [--keep DIR]
 
 FRAMES_DIR holds scene.py's frames (00000.png ...). Overlay, all from the plan
@@ -32,12 +32,15 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 FLOOR_RGB = [(26, 179, 255), (64, 255, 115), (255, 77, 217)]
+# Results from docs/results.md (Gazebo full tour, 5 runs, section 4; MIT
+# Stata, section 6). Keep in step with that file.
 CARD = [
     'Online multi-floor SLAM: 2D LiDAR + barometer',
-    'Trajectory error 1.6 cm (median of 5 runs, simulator)',
-    'Floor labels right 99.4 % of the time',
+    'Gazebo, 5 runs: trajectory error 3.0 ± 0.4 cm',
+    'slam_toolbox: 5.1 cm, with no floors (one map for all)',
+    'Floor labels right 99.5 % of the time',
     'Map score 0.97 per floor',
-    'Gazebo: 2.6 cm, against 5.2 cm for slam_toolbox',
+    'One real log (MIT Stata): 11 cm, floors right',
 ]
 FONT_PATHS = [
     '/usr/share/fonts/opentype/inter/Inter-SemiBold.otf',
@@ -104,7 +107,8 @@ class Overlay:
         vt = self.vt[i]
         end = self.vt[-1]
         outro = self.plan['outro']
-        hud = ease((vt - 3.0) / 1.0) * (1 - ease((vt - (end - outro + 1.0)) / 1.0))
+        intro = self.plan['intro']
+        hud = ease((vt - (intro - 0.3)) / 0.6) * (1 - ease((vt - (end - outro + 0.5)) / 0.8))
         if hud > 0.01:
             self.draw_floor(d, f, hud)
             self.draw_time(d, i, hud)
@@ -112,12 +116,12 @@ class Overlay:
             self.draw_toast(d, f['t'], hud)
             self.draw_tag(d, hud)
         self.draw_captions(d, vt, hud)
-        self.draw_title(d, vt)
+        self.draw_title(d, vt, self.plan['intro'])
         self.draw_card(d, vt, end, outro)
         return Image.alpha_composite(img.convert('RGBA'), ov).convert('RGB')
 
-    def draw_title(self, d, vt):
-        a = ease(vt / 0.8) * (1 - ease((vt - 3.4) / 0.8))
+    def draw_title(self, d, vt, intro):
+        a = ease((vt + 0.2) / 0.5) * (1 - ease((vt - (intro - 0.5)) / 0.6))
         if a <= 0.01:
             return
         al = int(255 * a)
@@ -279,12 +283,19 @@ class Overlay:
             d.text((self.w / 2, top + k * lh + lh / 2), s, font=fnt, fill=fill, anchor='mm')
 
 
+def double_rate(rate):
+    """'6M' -> '12M': x264's rate buffer, two seconds at the cap."""
+    num, unit = (rate[:-1], rate[-1]) if rate[-1] in 'kKmM' else (rate, '')
+    return f'{2 * float(num):g}{unit}'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('plan')
     ap.add_argument('frames')
     ap.add_argument('out')
-    ap.add_argument('--crf', type=int, default=18)
+    ap.add_argument('--crf', type=int, default=23, help='x264 quality (lower: better, bigger file)')
+    ap.add_argument('--maxrate', default='6M', help='bitrate cap, so the file stays small (e.g. 6M)')
     ap.add_argument('--title', nargs='+', default=['Multi-floor SLAM',
                                                     'One robot, three floors, a lift: mapped online'])
     ap.add_argument('--card', nargs='+', default=CARD, help='end card lines (the first is the heading)')
@@ -307,6 +318,7 @@ def main():
         os.makedirs(args.keep, exist_ok=True)
     cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}',
            '-r', str(plan['fps']), '-i', '-', '-c:v', 'libx264', '-preset', 'slow', '-crf', str(args.crf),
+           '-maxrate', args.maxrate, '-bufsize', double_rate(args.maxrate),
            '-pix_fmt', 'yuv420p', '-movflags', '+faststart', args.out]
     enc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     done = 0

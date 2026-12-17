@@ -21,7 +21,8 @@ barometric height; a small robot with a screen face at mfslam's online pose
 estimate, its 2D LiDAR rays and hits, and each floor's map growing out of the
 scans mfslam put in it, freshest points brightest.
 
-The story, from the plan: the floors drop in at the start; during a lift ride
+The story, from the plan: the building stands from the first frame, the robot
+pops up in the lift and floor 0's map sweeps in; during a lift ride
 the robot looks puzzled (a "?" over its head) until mfslam declares the floor,
 then smiles while a ring spreads over the floor it found (a floor it knew
 already: its map flashes). At the end the building sinks away, the floor maps
@@ -993,11 +994,16 @@ def build(plan, opts):
                                          (lx, ly - 0.8, h / 2 - 0.2, 1.6, 0.02, h),
                                          (lx, ly + 0.8, h / 2 - 0.2, 1.6, 0.02, h)], glass)
     no_shadow(shaft)
-    posts = boxes_object('shaft_posts', [(lx + dx * 0.8, ly + dy * 0.8, h / 2 - 0.2, 0.07, 0.07, h)
-                                         for dx in (-1, 1) for dy in (-1, 1)], mats['metal'])
-    outlined.objects.link(posts)
     shaft.parent = lift_root
-    posts.parent = lift_root
+    # One object per post, so a post between the camera and the robot can be hidden.
+    state['posts'] = []
+    for dx in (-1, 1):
+        for dy in (-1, 1):
+            px, py = lx + dx * 0.8, ly + dy * 0.8
+            post = boxes_object(f'shaft_post_{dx}_{dy}', [(px, py, h / 2 - 0.2, 0.07, 0.07, h)], mats['metal'])
+            outlined.objects.link(post)
+            post.parent = lift_root
+            state['posts'].append((post, (px, py)))
     platform = boxes_object('platform', [(0, 0, -0.05, 1.48, 1.48, 0.1)],
                             material('platform', (0.45, 0.47, 0.5), rough=0.3, metal=0.9))
     platform.location = (lx, ly, 0)
@@ -1010,6 +1016,8 @@ def build(plan, opts):
                                                                           alpha=0.18, rough=0.05))
     no_shadow(tube)
     tube.parent = lift_root
+    state['gauge_xy'] = (gx, gy)
+    state['gauge_parts'] = [tube]
     fill_mat = emission_material('gauge_fill', (1.0, 0.72, 0.3), 5.0)
     fill = cylinder('gauge_fill', 0.065, 1.0, (gx, gy, 0.5), fill_mat, verts=24)
     bpy.context.scene.cursor.location = (gx, gy, -0.2)
@@ -1021,13 +1029,17 @@ def build(plan, opts):
         tick = bpy.context.active_object
         tick.data.materials.append(emission_material(f'tick_{k}', FLOOR_COLOURS[k % len(FLOOR_COLOURS)], 6.0))
         tick.parent = lift_root
+        state['gauge_parts'].append(tick)
     bpy.ops.mesh.primitive_torus_add(major_radius=0.2, minor_radius=0.025, location=(gx, gy, 0))
     marker = bpy.context.active_object
     marker.data.materials.append(emission_material('gauge_marker', (1.0, 0.95, 0.85), 14.0))
     state['gauge_marker'] = marker
-    baro_label = text_object('baro_label', 'BAROMETER', (gx, gy, h + 0.2), 0.28,
+    # Its label rides beside the marker (a label at the top of the shaft was
+    # cut off by the frame in the lift shots).
+    baro_label = text_object('baro_label', 'BAROMETER', (gx, gy, 0.5), 0.18,
                              emission_material('baro_label', (1.0, 0.72, 0.3), 3.0))
     baro_label.parent = lift_root
+    state['baro_label'] = baro_label
     state['billboards'] = [baro_label]
 
     # Lift links of the pose graph (lit at the end): a beam up the shaft and a node per floor.
@@ -1098,6 +1110,19 @@ def build(plan, opts):
     return state
 
 
+def in_front(p, cam, robot, radius):
+    """True if the vertical line at p (x, y) stands between the camera and the
+    robot (seen from above), within radius of the line of sight."""
+    vx, vy = robot[0] - cam[0], robot[1] - cam[1]
+    l2 = vx * vx + vy * vy
+    if l2 < 1e-9:
+        return False
+    u = ((p[0] - cam[0]) * vx + (p[1] - cam[1]) * vy) / l2
+    if not 0.0 < u < 1.0:
+        return False
+    return abs((p[0] - cam[0]) * vy - (p[1] - cam[1]) * vx) / math.sqrt(l2) < radius
+
+
 def set_mesh(ob, verts, faces=(), appear=None):
     me = ob.data
     me.clear_geometry()
@@ -1114,8 +1139,9 @@ def update(state, plan, f):
     vt = f / fps
     t = fr['t']
     gap = plan['floor_gap']
+    # Maps and paths: in the intro, what was mapped before the video starts sweeps in.
     for g in state['groups']:
-        g.nodes['Time'].outputs[0].default_value = t
+        g.nodes['Time'].outputs[0].default_value = fr.get('map_t', t)
     x, y, z, yaw = fr['robot']
     rob = state['robot']
     rob.location = (x, y, z)
@@ -1123,21 +1149,22 @@ def update(state, plan, f):
     parts = state['robot_parts']
     lx, ly = plan['lift']
 
-    # Intro: the floors drop in one after another, then the lift and the robot.
+    # Intro: the building stands from the first frame (no empty ground); the
+    # robot pops up in the lift while floor 0's map sweeps in.
+    intro = plan['intro']
     dissolve, collapse, links = fr.get('dissolve', 0.0), fr.get('collapse', 0.0), fr.get('links', 0.0)
     for k, root in state['floor_roots'].items():
-        drop = 24.0 * (1 - ease_out_back((vt - 0.1 - 0.7 * k) / 1.5))
-        root.location.z = k * gap + drop
+        root.location.z = k * gap
         s = max(1.0 - dissolve, 0.001)
         root.scale = (1, 1, s)
         root.hide_render = dissolve > 0.99
         for ch in root.children:
             ch.hide_render = dissolve > 0.99
-    lift_s = smooth((vt - 2.6) / 1.2) * max(1.0 - dissolve, 0.001)
+    lift_s = max(1.0 - dissolve, 0.001)
     state['lift_root'].scale = (1, 1, max(lift_s, 0.001))
     for ch in list(state['lift_root'].children) + [state['gauge_fill'], state['gauge_marker']]:
         ch.hide_render = lift_s < 0.01
-    pop = ease_out_back((vt - 3.6) / 0.8)
+    pop = ease_out_back((vt - 0.1 * intro) / (0.2 * intro))
     rob.scale = (ROBOT_SCALE * max(pop, 0.001),) * 3
     state['platform'].hide_render = lift_s < 0.5
     near_lift = math.hypot(x - lx, y - ly) < 0.9
@@ -1178,8 +1205,6 @@ def update(state, plan, f):
             gains[k] = 1 + 4.0 * (1 - q) * (0.75 + 0.25 * math.cos(q * 20))
     for k, m in state['map_mats'].items():
         m.node_tree.nodes['Gain'].outputs[0].default_value = gains[k]
-    for k, txt in state['label_objects'].items():
-        txt.scale = (pops[k],) * 3
 
     # Active floor: its rim and label glow; the antenna bulb shows it.
     mood = fr.get('mood', 'normal')
@@ -1239,10 +1264,6 @@ def update(state, plan, f):
     set_mesh(state['hits'], pts, appear=t - 1.0)
     for name in ('fan', 'rays', 'sweep', 'hits'):
         state[name].hide_render = not scan or pop < 0.5
-    # The maps start with the robot (points at time 0 would float in the intro).
-    for mroot in state['map_roots'].values():
-        for ch in mroot.children:
-            ch.hide_render = pop < 0.5
 
     # X-ray cut through the walls in the chase and lift shots (not the orbits).
     end = len(plan['frames']) / fps
@@ -1253,6 +1274,27 @@ def update(state, plan, f):
     cam, target = state['camera'], state['target']
     cam.location = fr['cam']
     target.location = fr['look']
+    cam_xy, rob_xy = (fr['cam'][0], fr['cam'][1]), (x, y)
+
+    # Nothing thin and tall between the camera and the robot: a shaft post or
+    # the gauge in front of it is hidden (on the far side they stay).
+    for post, pxy in state['posts']:
+        post.hide_render = lift_s < 0.01 or in_front(pxy, cam_xy, rob_xy, 1.0)
+    gauge_hidden = lift_s < 0.01 or in_front(state['gauge_xy'], cam_xy, rob_xy, 0.8)
+    for ob in state['gauge_parts'] + [state['gauge_fill'], state['gauge_marker'], state['baro_label']]:
+        ob.hide_render = gauge_hidden
+    # Barometer label just under the marker (in the lift shot it sits low
+    # beside the robot, not over it, and stays in the frame).
+    gx, gy = state['gauge_xy']
+    state['baro_label'].location = (gx, gy, zb - 0.38)
+    # Floor labels show only when the camera is far enough for the whole
+    # label to fit in the frame (closer, they were cut off at its edge), not
+    # in the intro's swoop, and pop when their floor is found.
+    for k, txt in state['label_objects'].items():
+        dist = (Vector(fr['cam']) - Vector((-1.0, 13.2, k * gap + 1.1))).length
+        near = smooth((dist - 14.0) / 5.0) * smooth((vt - intro) / 0.6)
+        txt.scale = (pops[k] * max(near, 0.001),) * 3
+        txt.hide_render = near < 0.01
     # Focus on the robot unless the camera looks at the whole building.
     d_robot = (Vector(fr['cam']) - Vector((x, y, z))).length
     d_look = (Vector(fr['cam']) - Vector(fr['look'])).length

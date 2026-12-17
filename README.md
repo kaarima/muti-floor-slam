@@ -75,6 +75,6 @@ CI builds the package in the `ros:jazzy` container and runs the demo end to end.
 - my solver hits the same optimum as an independent scipy solver on the standard g2o datasets
 - Gazebo, full 3-floor tour: 2.6 cm error, right floor 99.4 %, one map per floor (0.97); slam_toolbox 5.2 cm with one merged map, RTAB-Map 20 cm, StrataSLAM (3D LiDAR, default settings) 16 cm and a wrong floor after the last lift ride
 
-results (simulation): [docs/results.md](docs/results.md), demo video: [docs/media/floor_change_demo.mp4](docs/media/floor_change_demo.mp4), 3D demo: [watch or download the 79-second video](docs/media/multi_floor_slam_3d.mp4) ([render it yourself](scripts/demo3d/README.md))
+results (simulation): [docs/results.md](docs/results.md), demo video: [docs/media/floor_change_demo.mp4](docs/media/floor_change_demo.mp4), 3D demo: [watch or download the video](docs/media/multi_floor_slam_3d.mp4) ([render it yourself](scripts/demo3d/README.md))
 
 roadmap: [ROADMAP.md](ROADMAP.md), progress: [PROGRESS.md](PROGRESS.md), design notes: [docs/](docs/).
