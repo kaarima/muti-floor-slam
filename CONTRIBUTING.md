@@ -5,5 +5,4 @@
 - Every new feature comes with unit tests in `core/tests/` (plain CTest executables, no external test framework).
 - `cmake --build` and `ctest` must pass before every commit.
 - Small, focused commits with clear messages (e.g. `core: add point-to-line ICP`).
-- Update `PROGRESS.md` (newest first) and tick items in `ROADMAP.md` at the end of each work session.
 - Design decisions go in `docs/`.
