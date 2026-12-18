@@ -2,6 +2,11 @@
 
 Newest entry first. Each entry: what was done, decisions, what's next.
 
+## 2026-12-18
+- Done: README brought up to date (Gazebo 5 runs, stairs building, Stata, barometer robustness, run time; `floor_adaptive_windows` parameter).
+- Tried again: the two large Stata logs (Real data run 50257695912) still fail on the Google Drive download quota ("too many users have viewed or downloaded this file recently").
+- Next: retry the large Stata logs on a later day.
+
 ## 2026-12-17
 - Done: barometer noise and drift test (`eval/baro_sweep.py`, `mfslam_run_sim --baro-noise --baro-drift`; `docs/results.md` section 8) and time per scan (`timing.txt`).
 - Found: from 0.3 m of noise the 2 s vertical-speed slope crossed its threshold while level, so the tracker sat "between floors" and SLAM made almost no keyframes (lift building at 0.6 m: 45 % labels, 24 keyframes). On the stairs, 20 m/h of drift added up over the floors until the descent opened a new floor (0/5 sequences).
