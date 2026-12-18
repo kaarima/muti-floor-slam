@@ -64,7 +64,7 @@ ros2 service call /mfslam/save_maps std_srvs/srv/Trigger   # PGM + YAML per floo
 node inputs: `scan` (LaserScan), TF `odom -> base_link` (wheel odometry or an EKF fusing wheels + IMU),
 `pressure` (FluidPressure, optional; without it the node maps a single floor).
 outputs: TF `map -> odom` (z = floor height), `map` (current floor), `floor_<id>/map` (all floors, stacked),
-`mfslam/floor`, `mfslam/keyframes`. Parameters: `config/mfslam.yaml`.
+`mfslam/floor`, `mfslam/keyframes`. Parameters: `config/mfslam.yaml` (`floor_adaptive_windows`: slope windows that grow with the barometer noise, on by default).
 CI builds the package in the `ros:jazzy` container and runs the demo end to end.
 
 ## what works so far
@@ -77,8 +77,12 @@ CI builds the package in the `ros:jazzy` container and runs the demo end to end.
 - 3-floor simulated building, 5 seeds: 1.6 cm trajectory error, every floor map scores 0.96+ against the true walls, right floor 99.4 % of the time
 - kidnapped robot on identical floors: never confidently wrong, right as soon as the lift rides make it knowable
 - my solver hits the same optimum as an independent scipy solver on the standard g2o datasets
-- Gazebo, full 3-floor tour: 2.6 cm error, right floor 99.4 %, one map per floor (0.97); slam_toolbox 5.2 cm with one merged map, RTAB-Map 20 cm, StrataSLAM (3D LiDAR, default settings) 16 cm and a wrong floor after the last lift ride
+- Gazebo, full 3-floor tour, 5 runs: 3.2 cm error, right floor 99.4 %, one map per floor (0.97); slam_toolbox 5.1 cm with one merged map, RTAB-Map 91 cm, StrataSLAM (3D LiDAR, default settings) 31 cm with 87.5 % right floors
+- 4-floor building with a switchback stair and uneven floor heights: floor sequence right in every run (5 cm error). a plain 2D SLAM tracks better here (3.1 cm), because the stairwell stays in view the whole climb. still working on that one
+- real data, MIT Stata Center (PR2, lift rides 2-3-2, height from the IMU since there's no barometer): 11 cm error and the right floors; a floor-unaware 2D SLAM 88 cm
+- noisy or drifting barometer: the floor tracker measures its own barometer's noise and drift and adjusts. floors stay right up to 0.6 m of noise and 50 m/h of drift (the fixed-window version broke from 0.45 m and 20 m/h)
+- fast: ~0.3 ms per scan on one core
 
-results (simulation): [docs/results.md](docs/results.md), demo video: [docs/media/floor_change_demo.mp4](docs/media/floor_change_demo.mp4), 3D demo: [watch or download the video](docs/media/multi_floor_slam_3d.mp4) ([render it yourself](scripts/demo3d/README.md))
+results: [docs/results.md](docs/results.md), demo video: [docs/media/floor_change_demo.mp4](docs/media/floor_change_demo.mp4), 3D demo: [watch or download the video](docs/media/multi_floor_slam_3d.mp4) ([render it yourself](scripts/demo3d/README.md))
 
 roadmap: [ROADMAP.md](ROADMAP.md), progress: [PROGRESS.md](PROGRESS.md), design notes: [docs/](docs/).
