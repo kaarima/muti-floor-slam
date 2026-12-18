@@ -99,6 +99,24 @@
   .steps li::marker { color: var(--fc); font-weight: bold; }
   .steps li:nth-child(1) { --fc: var(--f0); } .steps li:nth-child(2) { --fc: var(--f1); } .steps li:nth-child(3) { --fc: var(--f2); } .steps li:nth-child(4) { --fc: var(--ray); }
   tr.ours td:first-child { box-shadow: inset 3px 0 0 var(--f1); }
+  body { --bg: #f1f7fd; --glow: rgba(51,154,240,.16); background: var(--bg); transition: background-color 1s ease; }
+  body[data-floor="1"] { --bg: #f1faf3; --glow: rgba(64,192,87,.16); }
+  body[data-floor="2"] { --bg: #fdf2f6; --glow: rgba(230,73,128,.14); }
+  .wash { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+  .wash::before, .wash::after { content: ""; position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(40px); opacity: .9; transition: background 1s ease; }
+  .wash::before { top: -30vmax; left: -20vmax; background: radial-gradient(circle, var(--glow), transparent 65%); }
+  .wash::after { bottom: -35vmax; right: -25vmax; background: radial-gradient(circle, rgba(253,126,20,.08), transparent 65%); }
+  main { position: relative; }
+  .tldr { background: rgba(255,255,255,.75); border: 1px solid var(--line); border-left: 4px solid var(--f1); border-radius: 6px; padding: 14px 18px; }
+  .tldr ul { margin: 0; }
+  .stats { background: rgba(255,255,255,.7); border-radius: 6px; }
+  .problem > div { background: rgba(255,255,255,.7); border-top: 3px solid var(--f2); border-radius: 4px; padding: 12px 14px; }
+  .problem > div + div { border-top-color: var(--ray); }
+  .diagram, figure img, .table-wrap { background: #fff; border-radius: 6px; }
+  .diagram { padding: 10px; border: 1px solid var(--line); }
+  figure img { border: 1px solid var(--line); }
+  .table-wrap { padding: 4px 6px; }
+  pre { background: rgba(255,255,255,.8); border-radius: 6px; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .reveal { opacity: 1; transform: none; } .diagram .wire { stroke-dashoffset: 0; } }
   @media (max-width: 640px) {
     body { font-size: 16px; }
@@ -109,6 +127,7 @@
 </style>
 </head>
 <body>
+<div class="wash" aria-hidden="true"></div>
 <main>
 
 <header>
@@ -339,7 +358,7 @@ ctest --test-dir build --output-on-failure</code></pre>
   function onScroll() {
     var f = '0', mid = window.innerHeight * 0.45;
     heads.forEach(function (h) { if (h.getBoundingClientRect().top < mid) f = h.getAttribute('data-floor'); });
-    if (f === cur) return; cur = f;
+    if (f === cur) return; cur = f; document.body.setAttribute('data-floor', f);
     boxes.forEach(function (i) { i.classList.toggle('on', i.getAttribute('data-f') === f); });
   }
   window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
