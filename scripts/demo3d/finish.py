@@ -36,9 +36,9 @@ FLOOR_RGB = [(26, 179, 255), (64, 255, 115), (255, 77, 217)]
 # Stata, section 6). Keep in step with that file.
 CARD = [
     'Online multi-floor SLAM: 2D LiDAR + barometer',
-    'Gazebo, 5 runs: trajectory error 3.0 ± 0.4 cm',
+    'Gazebo, 5 runs: trajectory error 3.2 ± 0.4 cm',
     'slam_toolbox: 5.1 cm, with no floors (one map for all)',
-    'Floor labels right 99.5 % of the time',
+    'Floor labels right 99.4 % of the time',
     'Map score 0.97 per floor',
     'One real log (MIT Stata): 11 cm, floors right',
 ]
