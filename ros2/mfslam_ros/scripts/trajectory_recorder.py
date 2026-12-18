@@ -7,8 +7,7 @@ For every ground-truth message (nav_msgs/Odometry, e.g. from Gazebo), writes
   odometry.tum      TF odom_frame -> base_frame at that time (raw odometry, for comparison)
 and whenever mfslam/floor changes
   floors.csv        "t floor"
-For a system that does not publish map -> base_link on TF (StrataSLAM is run
-with publish_tf off), estimate_topic names a nav_msgs/Odometry topic to take
+For a system that does not publish map -> base_link on TF, estimate_topic names a nav_msgs/Odometry topic to take
 the estimate from instead (nearest message within 0.2 s), and
 floor_state_topic a topic of any type whose integer field named like "floor"
 gives the current floor for floors.csv.

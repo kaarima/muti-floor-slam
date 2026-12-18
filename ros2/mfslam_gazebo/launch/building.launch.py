@@ -3,8 +3,7 @@
 ros2 launch mfslam_gazebo building.launch.py [slam:=true] [tour:=true] [tour_route:=full|short]
                                             [record:=DIR] [rviz:=true] [gui:=true]
                                             [baseline:=slam_toolbox|rtabmap slam:=false]
-                                            [baseline:=strataslam lidar3d:=true strataslam_profile:=FILE
-                                             slam:=false] [seed:=N]
+                                            [lidar3d:=true] [seed:=N]
 
 Starts Gazebo with worlds/office_building.sdf, spawns the robot on floor 0,
 bridges /scan /imu /pressure /odom /tf /cmd_vel /lift/cmd_vel
@@ -65,13 +64,11 @@ def generate_launch_description():
         DeclareLaunchArgument('tour_route', default_value='full', description='full or short'),
         DeclareLaunchArgument('record', default_value='', description='directory to record estimate + ground truth'),
         DeclareLaunchArgument('baseline', default_value='none',
-                              description="'slam_toolbox', 'rtabmap' or 'strataslam' to run it instead "
-                                          "of mfslam (use with slam:=false; strataslam needs lidar3d:=true)"),
+                              description="'slam_toolbox' or 'rtabmap' to run it instead "
+                                          "of mfslam (use with slam:=false)"),
         DeclareLaunchArgument('lidar3d', default_value='false', description='Mount the 16-ring 3D LiDAR'),
         DeclareLaunchArgument('seed', default_value='0',
                               description="Gazebo random seed (sensor noise); 0 keeps Gazebo's default"),
-        DeclareLaunchArgument('strataslam_profile', default_value='',
-                              description='StrataSLAM profile (ground_lidar with /points)'),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', PathJoinSubstitution([pkg, 'models'])),
 
         IncludeLaunchDescription(
@@ -126,25 +123,10 @@ def generate_launch_description():
              remappings=[('scan', '/scan'), ('grid_map', '/map')],
              condition=IfCondition(PythonExpression(["'", baseline, "' == 'rtabmap'"]))),
 
-        # StrataSLAM (3D LiDAR only, ground_lidar profile). It is told not to
-        # publish TF (the profile's output.publish_tf: false), so the wheel
-        # odometry keeps odom -> base_link; the recorder reads its pose from
-        # /strataslam/odometry and its floor from /strataslam/floor_state.
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                PathJoinSubstitution([FindPackageShare('strataslam_ros'), 'launch', 'strataslam.launch.py'])),
-            launch_arguments={'profile': LaunchConfiguration('strataslam_profile'), 'viewer': 'false',
-                              'use_sim_time': 'true'}.items(),
-            condition=IfCondition(PythonExpression(["'", baseline, "' == 'strataslam'"]))),
-
         Node(package='mfslam_gazebo', executable='tour.py', output='screen',
              parameters=[{'use_sim_time': True, 'route': route}], condition=IfCondition(tour)),
 
         Node(package='mfslam_ros', executable='trajectory_recorder.py', output='screen',
-             parameters=[{'use_sim_time': True, 'output_dir': record,
-                          'estimate_topic': PythonExpression(
-                              ["'/strataslam/odometry' if '", baseline, "' == 'strataslam' else ''"]),
-                          'floor_state_topic': PythonExpression(
-                              ["'/strataslam/floor_state' if '", baseline, "' == 'strataslam' else ''"])}],
+             parameters=[{'use_sim_time': True, 'output_dir': record}],
              condition=IfCondition(PythonExpression(["'", record, "' != ''"]))),
     ])

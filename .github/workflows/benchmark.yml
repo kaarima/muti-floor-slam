@@ -11,7 +11,7 @@ on:
         default: 'full'
       systems:
         description: 'Systems to run, as a JSON list'
-        default: '["mfslam", "slam_toolbox", "rtabmap", "strataslam"]'
+        default: '["mfslam", "slam_toolbox", "rtabmap"]'
       seeds:
         description: 'Gazebo seeds, one tour per seed and system, as a JSON list (0: Gazebo default)'
         default: '[0]'
@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ${{ fromJSON(github.event.inputs.systems || '["mfslam", "slam_toolbox", "rtabmap", "strataslam"]') }}
+        system: ${{ fromJSON(github.event.inputs.systems || '["mfslam", "slam_toolbox", "rtabmap"]') }}
         seed: ${{ fromJSON(github.event.inputs.seeds || '[0]') }}
     steps:
       - uses: actions/checkout@v4
@@ -45,62 +45,14 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           colcon build --base-paths ros2 --cmake-args -DCMAKE_BUILD_TYPE=Release
-      # StrataSLAM (3D LiDAR, floor-aware) from its repository, as its README
-      # says: install_deps.sh ros, then colcon. The first build downloads
-      # small_gicp. Profile: its ground_lidar template (cloud on /points, the
-      # simulated puck's range), plus the wheel odometry as a prior and the
-      # barometer (the inputs mfslam gets), with TF
-      # output off so the wheel odometry keeps odom -> base_link.
-      - name: Build StrataSLAM
-        if: matrix.system == 'strataslam'
-        shell: bash
-        run: |
-          # The container's package index can be older than the mirror: refresh
-          # it right before StrataSLAM's own apt installs.
-          apt-get update
-          apt-get install -y git sudo python3-yaml
-          mkdir -p "$HOME/strataslam_ws/src" && cd "$HOME/strataslam_ws/src"
-          git clone --depth 1 https://github.com/EasyNavigation/StrataSLAM.git strataslam
-          echo "StrataSLAM commit: $(git -C strataslam rev-parse HEAD)" | tee "$GITHUB_WORKSPACE/strataslam_commit.txt"
-          cd ..
-          source /opt/ros/jazzy/setup.bash
-          src/strataslam/scripts/install_deps.sh ros || { apt-get update; src/strataslam/scripts/install_deps.sh ros; }
-          colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release
-          source install/setup.bash
-          prefix=$(ros2 pkg prefix strataslam_ros)
-          python3 - "$prefix/share/strataslam_ros/profiles/ground_lidar.yaml" "$GITHUB_WORKSPACE/strataslam_profile.yaml" <<'PY'
-          import sys, yaml
-          p = yaml.safe_load(open(sys.argv[1]))
-          # A section whose keys are all commented out loads as None.
-          for key in ('output', 'sensors'):
-              p[key] = p.get(key) or {}
-          p['output']['publish_tf'] = False
-          lidar = p['sensors'].get('lidar') or {}
-          lidar.update(enabled=True, topic='/points', type='3d', min_range=0.3, max_range=30.0)
-          p['sensors']['lidar'] = lidar
-          # The wheel odometry, as the other systems get it: it predicts each scan
-          # and carries the pose while the lift moves.
-          p['sensors']['external_odometry'] = {'enabled': True, 'topic': '/odom', 'prior': True}
-          # The robot's barometer, as mfslam gets it.
-          p['sensors']['barometer'] = {'enabled': True, 'topic': '/pressure'}
-          p = {k: v for k, v in p.items() if v is not None}
-          yaml.safe_dump(p, open(sys.argv[2], 'w'), sort_keys=False)
-          print(open(sys.argv[2]).read())
-          PY
       - name: Run the tour
         shell: bash
         run: |
           source /opt/ros/jazzy/setup.bash
-          if [ -f "$HOME/strataslam_ws/install/setup.bash" ]; then source "$HOME/strataslam_ws/install/setup.bash"; fi
           source install/local_setup.bash
-          export STRATASLAM_PROFILE="$GITHUB_WORKSPACE/strataslam_profile.yaml"
-          if [ "${{ matrix.system }}" = strataslam ]; then
-            strataslam doctor "$STRATASLAM_PROFILE" || true
-          fi
           out="$GITHUB_WORKSPACE/benchmark/seed_${{ matrix.seed }}"
           SEED=${{ matrix.seed }} ros2/mfslam_gazebo/test/benchmark.sh "${{ github.event.inputs.route || 'full' }}" \
             "$out" "${{ matrix.system }}"
-          cp "$GITHUB_WORKSPACE"/strataslam_*.* "$out/${{ matrix.system }}/" 2>/dev/null || true
           cat "$out/comparison.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload run
         if: always()

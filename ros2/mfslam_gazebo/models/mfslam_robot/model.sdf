@@ -55,7 +55,7 @@
         </lidar>
       </sensor>
       <!-- lidar3d begin: 16-ring 3D LiDAR (VLP-16-like: +-15 deg, 0.4 deg, 30 m, 10 Hz)
-           for 3D systems such as StrataSLAM. mfslam keeps using the 2D scan. The
+           for 3D LiDAR systems. mfslam keeps using the 2D scan. The
            launch file removes this block unless lidar3d:=true (it costs
            rendering time). Frame "lidar3d" = 0.40 m above base_link. -->
       <visual name="lidar3d_mast">

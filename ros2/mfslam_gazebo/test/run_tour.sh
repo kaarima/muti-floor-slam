@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Runs one headless Gazebo tour with a SLAM system and records it.
 #   run_tour.sh SYSTEM ROUTE OUTPUT_DIR [MAX_SECONDS]
-# SYSTEM: mfslam | slam_toolbox | rtabmap | strataslam. ROUTE: short | full.
-# strataslam needs STRATASLAM_PROFILE (a ground_lidar profile on /points with
-# output.publish_tf: false); its saved map is copied to OUTPUT_DIR/strataslam_map.
+# SYSTEM: mfslam | slam_toolbox | rtabmap. ROUTE: short | full.
 # SEED (environment, default 0) seeds Gazebo's random numbers (sensor noise).
 # Writes OUTPUT_DIR/{estimate.tum, ground_truth.tum, floors.csv, launch.log}.
 # Exit status 0 if the tour finished.
@@ -17,7 +15,6 @@ case "$system" in
   mfslam) args=(slam:=true) ;;
   slam_toolbox) args=(slam:=false baseline:=slam_toolbox) ;;
   rtabmap) args=(slam:=false baseline:=rtabmap) ;;
-  strataslam) args=(slam:=false baseline:=strataslam lidar3d:=true strataslam_profile:="${STRATASLAM_PROFILE:?}") ;;
   *) echo "unknown system $system"; exit 2 ;;
 esac
 ros2 launch mfslam_gazebo building.launch.py gui:=false rviz:=false tour:=true tour_route:="$route" \
@@ -42,11 +39,6 @@ for i in $(seq 1 "$max"); do
   sleep 1
 done
 sleep 4  # one more map publish (every 2 s) after the tour, for the recorder
-if [ "$system" = strataslam ]; then
-  timeout 120 ros2 service call /strataslam_node/save_map std_srvs/srv/Trigger | tail -3
-  latest=$(ls -td "$HOME"/strataslam_maps/*/ 2>/dev/null | head -1)
-  [ -n "$latest" ] && cp -r "$latest" "$out/strataslam_map"
-fi
 
 kill -INT $pid
 for _ in $(seq 1 15); do kill -0 $pid 2>/dev/null || break; sleep 1; done
@@ -54,7 +46,7 @@ kill -KILL $pid 2>/dev/null; pkill -KILL -f "gz sim" 2>/dev/null; pkill -KILL -f
 wait $pid 2>/dev/null
 
 echo "---- [$system] launch log (selected lines) ----"
-grep -E "mfslam\]|slam_toolbox\]|rtabmap\]|strataslam|tour|lift|reached|floor|ERROR|error|died|poses recorded" "$log" | tail -45
+grep -E "mfslam\]|slam_toolbox\]|rtabmap\]|tour|lift|reached|floor|ERROR|error|died|poses recorded" "$log" | tail -45
 if [ -s "$out/ground_truth.tum" ]; then
   echo "---- ground truth summary ----"
   python3 - "$out/ground_truth.tum" <<'PY'

@@ -33,7 +33,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 FLOOR_RGB = [(26, 179, 255), (64, 255, 115), (255, 77, 217)]
 # Results from docs/results.md (Gazebo full tour, 5 runs, section 4; MIT
-# Stata, section 6). Keep in step with that file.
+# Stata, section 5). Keep in step with that file.
 CARD = [
     'Online multi-floor SLAM: 2D LiDAR + barometer',
     'Gazebo, 5 runs: trajectory error 3.2 ± 0.4 cm',

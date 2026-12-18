@@ -108,5 +108,5 @@ Actions (on demand and weekly) and uploads all runs.
 - Simulation only: perfect lift, flat floors, a level LiDAR, no people.
 - One building layout; the identical-floor variant is the hard case for
   floor identification, not for mapping.
-- A 2D LiDAR only. Systems built for 3D LiDAR or RGB-D (StrataSLAM, for
-  example) need another sensor; see `docs/results.md`.
+- A 2D LiDAR only. Systems built for 3D LiDAR or RGB-D need another
+  sensor.

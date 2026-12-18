@@ -23,7 +23,7 @@ from mfslam_eval.trajectory import ate, error_timeline, floor_accuracy, load_tum
 
 def load_floors(path, ignore=(), same=None):
     """(t, floor) per line. Floors in `ignore` are a system's "no floor now"
-    value (StrataSLAM's -1 between floors): the last floor is kept, as mfslam
+    value (e.g. -1 between floors): the last floor is kept, as mfslam
     keeps its floor until a change is confirmed. `same` maps a floor id to the
     id it is joined with (a system's own same-level decision made offline)."""
     same = same or {}

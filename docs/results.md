@@ -1,7 +1,7 @@
 # Results (simulation and real data)
 
 This is the results section of the project, written to go into the paper.
-Sections 1-5 and 7 are simulation; section 6 runs on one real multi-floor
+Sections 1-4 and 6 are simulation; section 5 runs on one real multi-floor
 log (MIT Stata Center). There is no test on our own robot. Every number can be reproduced
 with the commands at the end; the benchmark itself is in `open_benchmark/`.
 
@@ -154,11 +154,10 @@ deviation over the 5 runs (`eval/aggregate_runs.py`):
 | mfslam | **0.032 ± 0.004** | **0.104 ± 0.020** | **0.45 ± 0.25** | **1.51 ± 0.19** | **99.4 ± 0.1 %** (0-1-2-0 in all 5) | **0.966 ± 0.006** (one map per floor) |
 | slam_toolbox | 0.051 ± 0.003 | 0.209 ± 0.030 | 2.77 ± 0.02 | 2.91 ± 0.05 | none | 0.956 ± 0.004 (one map for all floors) |
 | RTAB-Map | 0.91 ± 0.53 | 1.68 ± 0.79 | 5.7 ± 2.5 | 2.98 ± 0.40 | none | 0.39 ± 0.17 (one map for all floors) |
-| StrataSLAM (3D LiDAR, section 5) | 0.31 ± 0.08 | 0.69 ± 0.16 | 0.67 ± 0.24 | 4.11 ± 0.87 | 87.5 ± 10.4 % (0-1-2-0 in 4 of 5) | 0.70 ± 0.10 (one map per floor) |
 | wheel odometry | 5.98 | 9.24 | 10.6 | | none | |
 
 mfslam's row is from Benchmark workflow run 50095936844 (commit 07ebccf, the
-floor tracker of section 8); the other systems' rows are from run 49779606895
+floor tracker of section 7); the other systems' rows are from run 49779606895
 (commit 54411b0). mfslam on that earlier run: 0.030 ± 0.004 m, max 0.091 m,
 yaw 0.43 deg, RPE 1.49 %, 99.5 % labels, map 0.970 ± 0.001. At Gazebo's
 barometer noise (2 Pa, about 0.17 m) the new tracker keeps the default
@@ -168,8 +167,7 @@ seed 1 (map score 0.934, the others 0.951-0.973).
 Per run, ATE RMSE (m): mfslam 0.037, 0.032, 0.036, 0.029, 0.027 (earlier
 run: 0.025, 0.032, 0.034, 0.031, 0.026);
 slam_toolbox 0.051, 0.047, 0.051, 0.051, 0.055; RTAB-Map 1.495, 1.348, 0.615,
-0.217, 0.884; StrataSLAM 0.354, 0.369, 0.383, 0.279, 0.184 (its own 5 runs,
-Benchmark workflow run 49875618540, commit 17e937d, scored as section 5 says).
+0.217, 0.884.
 
 ATE after 4-DoF alignment, x-y-yaw only. mfslam's map score is the mean over
 its three floor maps (precision 1.000); the 2D baselines
@@ -193,82 +191,7 @@ What this shows, and what it does not:
 - mfslam's run-to-run spread is a few millimetres; its lead over slam_toolbox
   (0.032 vs 0.051 m) is larger than either spread.
 
-The robot also carries an optional 16-ring 3D LiDAR (`lidar3d:=true`, cloud on
-`/points`), used only by StrataSLAM (section 5).
-
-## 5. StrataSLAM
-
-StrataSLAM [EasyNavigation 2026] is the closest related system: multi-floor
-SLAM for ROS 2 Jazzy with a 3D LiDAR (or an RGB-D camera), with stairs, lifts
-and identical floors, and an offline step (`strataslam fuse`) that places the
-floors relative to each other. It cannot take a 2D scan, so the Gazebo robot
-got an optional 16-ring 3D LiDAR (`lidar3d:=true`: 900 x 16 points at 10 Hz,
-+-15 deg, 30 m, 2 cm noise, cloud on `/points`). The `Benchmark` workflow builds
-StrataSLAM from its repository (commit e503f67 for the runs below) and runs it on the same full
-tour, with its `ground_lidar` profile plus the inputs mfslam gets: the wheel
-odometry as a prior and the barometer. Nothing else was tuned. Its pose comes
-from `/strataslam/odometry` and its floor from `/strataslam/floor_state`.
-
-Full tour, 5 runs (seeds 1-5; Benchmark workflow run 49875618540, commit
-17e937d). Per run:
-
-| seed | ATE RMSE (m) | ATE max (m) | floor labels | its sequence | after its own join | map score (F1), floors 0 / 1 / 2 |
-|---|---|---|---|---|---|---|
-| 1 | 0.354 | 0.867 | 89.2 % | 0-1-2-0 | 89.2 % | 0.924 / 0.757 / 0.613 |
-| 2 | 0.369 | 0.604 | 96.1 % | 0-1-2-0 | 96.1 % | 0.558 / 0.673 / 0.445 |
-| 3 | 0.383 | 0.769 | 97.8 % | 0-1-2-0 | 97.8 % | 0.771 / 0.692 / 0.676 |
-| 4 | 0.279 | 0.759 | 72.7 % | 0-1-2-**3** | 90.6 % | 0.650 / 0.952 / 0.825 |
-| 5 | 0.184 | 0.460 | 81.9 % | 0-1-2-0 | 81.9 % | 0.671 / 0.762 / 0.591 |
-| mean ± sd | 0.31 ± 0.08 | 0.69 ± 0.16 | 87.5 ± 10.4 % | right in 4 of 5 | 91.1 ± 6.3 % | 0.70 ± 0.10 |
-
-mfslam on the same tour (section 4): 0.032 ± 0.004 m, 99.4 ± 0.1 % labels,
-0-1-2-0 in 5 of 5, map score 0.966 ± 0.006.
-
-How StrataSLAM is scored, to be fair to its design:
-
-- **Floor labels.** Between floors its floor state is -1 ("not on a known
-  floor yet"); it also goes to -1 for about 30 s at a time on flat floors
-  while it checks whether it is somewhere new. Counting -1 as a wrong label
-  gives 62 ± 16 % (the "55 ± 17 %" we reported before). Here a -1 keeps the
-  last floor it was sure of, as mfslam keeps its floor during a ride, so
-  the score counts only real floor mistakes.
-- **Its own join.** It joins floors that come back offline, not online
-  (`strataslam fuse --same-level A,B`), and its log names the pairs it would
-  join ("floors 0 and 3 could be the same level ... a candidate, not
-  applied"). "After its own join" applies its best candidate per floor to the
-  labels, as if the fuse step had run. Only seed 4 needed it (its floor 3 is
-  floor 0).
-- **Maps.** Its maps are 3D clouds, one per floor, each in that floor's own
-  frame. Each cloud is placed by the floor's saved placement, cut to the
-  0.2-1.5 m band above the floor under the nearest keyframe, drawn as a 5 cm
-  grid and scored like mfslam's maps, against the walls and furniture of that
-  floor (`eval/baselines/strataslam_post.py`). The placed keyframes sit
-  2-12 cm (median) from its published trajectory in every run, so the clouds
-  and the trajectory share a frame.
-- **Runs differ.** Its ATE moves between repeats of the same 5 seeds: three
-  earlier 5-run sets gave means of 0.28, 0.32 and 0.30 m. Its floor labels
-  (kept floor) were 87.9 ± 12.0 % and 93.0 ± 8.3 % in the two that used this
-  scoring.
-
-What this shows:
-
-- With fair scoring StrataSLAM gets the floors right most of the time: the
-  ride down rejoined floor 0 online in 4 of 5 runs (in the first run we
-  reported, it did not). Its labels are lower than mfslam's because it
-  switches to a floor later after each ride and, in seed 4, opened a new
-  level that only its offline join fixes.
-- Its maps score 0.70 ± 0.10 against mfslam's 0.97. Two things lower them:
-  its trajectory error (0.31 m against 0.03 m) blurs the walls past the
-  0.1 m tolerance, and floor 0 holds two visits (start and end of the tour)
-  that do not line up exactly (seed 2: 0.56).
-- Default settings: StrataSLAM was not tuned for this simulator, and the
-  numbers say how it does out of the box on this tour, not how well it can
-  do. The richer sensor did not help here. Our reading of why (not tested):
-  the simulated building is made of vertical walls on flat floors, the case a
-  2D LiDAR handles well; the extra rings mostly see the same walls. A real
-  building (stairs, clutter, uneven floors) would favour the 3D LiDAR.
-
-## 6. Real data: MIT Stata Center (first log)
+## 5. Real data: MIT Stata Center (first log)
 
 Public data, no robot of ours: the MIT Stata Center dataset [Fallon et al.,
 IJRR 2013, CC BY 3.0], recorded on a PR2 in 2012. We use the base Hokuyo
@@ -307,7 +230,7 @@ Not done yet: the other Stata logs with lift rides (40-55 GB each; Google
 Drive refused the download, "too many users", on the first try), and
 slam_toolbox / RTAB-Map on this data (they need the log as a ROS 2 bag).
 
-## 7. Second building: a switchback stair (core simulator, 5 seeds)
+## 6. Second building: a switchback stair (core simulator, 5 seeds)
 
 A different building (`mfslam_run_sim --stairs`): 4 floors of uneven height
 (a 4.2 m lobby, then 3.2 m), the office layout with different furniture per
@@ -339,7 +262,7 @@ unchanged by it (no planar motion in a lift).
 
 Medians over seeds (floor labels: worst seed, online; in brackets, at the
 arrival times the tracker refines afterwards). Rerun with the floor tracker of
-section 8 (drift correction, adaptive windows): same trajectories, map scores
+section 7 (drift correction, adaptive windows): same trajectories, map scores
 within 0.01 of the first run except the worst map without loop closure
 (0.533 -> 0.573).
 
@@ -360,7 +283,7 @@ within 0.01 of the first run except the worst map without loop closure
 - The building-grid prior matters more here than in section 1 (worst seed
   0.296 m without it, 0.134 m with it).
 
-## 8. Barometer noise and drift (core simulator, 5 seeds)
+## 7. Barometer noise and drift (core simulator, 5 seeds)
 
 How much the barometer can be off before the floor labels go wrong.
 `eval/baro_sweep.py` runs mfslam with the barometer's white noise changed
@@ -369,7 +292,7 @@ How much the barometer can be off before the floor labels go wrong.
 a fast weather change is 1-2 hPa per hour (8-16 m/h); a consumer barometer
 has 0.05-0.1 m of noise after its own filtering, 0.3 m and more without it.
 
-First run (floor tracker of sections 1-7: fixed windows, no drift correction):
+First run (floor tracker of sections 1-6: fixed windows, no drift correction):
 
 | building | barometer | floor labels, median (worst seed) | sequence right | ATE xy (m), median | keyframes |
 |---|---|---|---|---|---|
@@ -409,7 +332,7 @@ ROS 2 node, `--fixed-windows` in `mfslam_run_sim`):
   30 s) and the rate from the median sample interval. Both slope windows are
   lengthened until their noise is at most a third of the threshold they are
   compared with (v_start 0.15 m/s, v_end 0.06 m/s), up to 8 s and 15 s. At
-  0.15 m and 20 Hz the defaults (2 s, 4 s) already meet this, so sections 1-7
+  0.15 m and 20 Hz the defaults (2 s, 4 s) already meet this, so sections 1-6
   are unchanged. A transition that has not moved half a floor no longer waits
   for the 15 s landing time before it closes (it is noise, not a landing).
 - **Drift correction.** On a floor the true height is constant, so the slope
@@ -442,7 +365,7 @@ With both (`eval/baro_sweep.py`, 5 seeds per setting):
 - With fixed windows and drift correction only, the stairs building takes
   20 m/h (5/5 sequences) but not the noise (0/5 from 0.45 m): the two fixes
   answer the two failures separately.
-- Stairs labels stay at 87.5 % online for the reason in section 7 (the 15 s
+- Stairs labels stay at 87.5 % online for the reason in section 6 (the 15 s
   wait after each stair arrival); 98.3 % at the refined arrival times.
 - Unit tests: `testNoisyBarometer` (0.5 m noise: three rides right, level
   over 85 % of the time, noise estimated within 0.1 m) and `testDriftOnStairs`
@@ -472,7 +395,7 @@ the robot and its LiDAR, the maps growing, with an overlay) is made by
 - The floor-unaware baselines fail mostly for the reason they are not built
   for this case; the comparison shows that floor awareness is needed, not
   that mfslam's scan matching is better.
-- KISS-ICP is a 3D method used on 2D data; StrataSLAM ran with its default settings, no tuning (section 5).
+- KISS-ICP is a 3D method used on 2D data.
 
 ## Reproduce
 
@@ -482,10 +405,10 @@ pip install kiss-icp                                   # optional
 eval/sim_benchmark.py --out sim_benchmark              # section 1 (seeds 1-5)
 eval/sim_benchmark.py --out sim_benchmark_identical --identical --seeds 1 2 3 --systems odometry slam2d mfslam
 eval/floor_id_benchmark.py --out floor_id              # section 3
-eval/sim_benchmark.py --out sim_benchmark_stairs --stairs --systems odometry slam2d mfslam_noloops mfslam_nogrid mfslam  # section 7
-eval/baro_sweep.py --out baro_sweep && eval/baro_sweep.py --stairs --out baro_sweep_stairs   # section 8 (--fixed-windows: before)
+eval/sim_benchmark.py --out sim_benchmark_stairs --stairs --systems odometry slam2d mfslam_noloops mfslam_nogrid mfslam  # section 6
+eval/baro_sweep.py --out baro_sweep && eval/baro_sweep.py --stairs --out baro_sweep_stairs   # section 7 (--fixed-windows: before)
 mfslam_run_sim run 1 --save-scans && scripts/render_demo.py run demo.mp4
-# sections 4 and 5: Actions -> Benchmark -> Run workflow (route full; systems, e.g. ["mfslam","strataslam"])
+# section 4: Actions -> Benchmark -> Run workflow (route full; systems, e.g. ["mfslam","slam_toolbox"])
 scripts/demo3d/render.sh demo3d_out                    # the 3D video (Blender; a GPU helps)
 ```
 
@@ -494,7 +417,6 @@ scripts/demo3d/render.sh demo3d_out                    # the 3D video (Blender; 
 - I. Vizzo et al., "KISS-ICP: In Defense of Point-to-Point ICP", RA-L 2023.
 - S. Macenski, I. Jambrecic, "SLAM Toolbox: SLAM for the dynamic world", JOSS 2021.
 - M. Labbé, F. Michaud, "RTAB-Map as an open-source lidar and visual SLAM library for large-scale and long-term online operation", JFR 2019.
-- EasyNavigation, StrataSLAM, https://github.com/EasyNavigation/StrataSLAM, 2026.
 - G. Kim, A. Kim, "Scan Context", IROS 2018.
 - M. Fallon, H. Johannsson, M. Kaess, J. Leonard, "The MIT Stata Center dataset", IJRR 2013.
 - M. Fallon, H. Johannsson, J. Brookshire, S. Teller, J. Leonard, "Sensor fusion for flexible human-portable building-scale mapping", IROS 2012 (online multi-floor mapping with a 2D LIDAR, IMU and barometer; floor identity from the barometer).

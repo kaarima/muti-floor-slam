@@ -273,11 +273,10 @@
     <tr class="ours"><td>This system (mfslam)</td><td>3.2 ± 0.4 cm</td><td>99.4 %</td><td>one per floor (0.97)</td></tr>
     <tr><td>slam_toolbox</td><td>5.1 ± 0.3 cm</td><td>no floors</td><td>one merged map</td></tr>
     <tr><td>RTAB-Map (2D LiDAR mode)</td><td>91 ± 53 cm</td><td>no floors</td><td>one merged map (0.39)</td></tr>
-    <tr><td>StrataSLAM (3D LiDAR, default settings)</td><td>31 ± 8 cm</td><td>87.5 %</td><td>one per floor (0.70)</td></tr>
   </tbody>
 </table>
 </div>
-<p class="note">Same tour, same scans and odometry for every system. Map score: F1 of the map's walls against the true walls of each floor. StrataSLAM was run with its default 3D LiDAR profile and not tuned for this simulator. Details and every per-run number are in <a href="https://github.com/kaarima/muti-floor-slam/blob/main/docs/results.md">docs/results.md</a>.</p>
+<p class="note">Same tour, same scans and odometry for every system. Map score: F1 of the map's walls against the true walls of each floor. Details and every per-run number are in <a href="https://github.com/kaarima/muti-floor-slam/blob/main/docs/results.md">docs/results.md</a>.</p>
 
 <figure>
   <img src="page/maps.png" alt="The three floor maps built by the system (black) over the true walls and furniture (red)." loading="lazy" width="759" height="924">
@@ -306,7 +305,7 @@
   <ul>
     <li><b>Simulation plus one real log.</b> Everything was tested in simulation (a fast C++ simulator and Gazebo) and on one public real log (MIT Stata Center). It has not been run on a physical robot yet.</li>
     <li><b>Stairs are harder.</b> In a 4-floor building with a switchback stair it gets the floor sequence right in every run (5 cm error), but a plain 2D SLAM tracks better there (3.1 cm), because the stairwell stays in view during the whole climb.</li>
-    <li><b>Fair comparisons take care.</b> StrataSLAM uses a 3D LiDAR and was run with default settings, so its numbers show how it does out of the box on this tour, not how well it can do.</li>
+    <li><b>The baselines don't know about floors.</b> In this Gazebo building slam_toolbox keeps its heading through the lift and tracks well; what it lacks is floor labels and a map per floor. The gap is about floor awareness, not better scan matching.</li>
   </ul>
 </div>
 
@@ -320,8 +319,7 @@ ctest --test-dir build --output-on-failure</code></pre>
 <p>Setup, the Gazebo world and the benchmark for other systems are in the <a href="https://github.com/kaarima/muti-floor-slam">README</a>.</p>
 
 <h2 data-floor="0">Credits</h2>
-<p>Inspired by <a href="https://github.com/EasyNavigation/StrataSLAM">StrataSLAM</a> (EasyNavigation, Universidad Rey Juan Carlos), a multi-floor SLAM for ROS 2 with a 3D LiDAR. This project asks how far cheap sensors can go: a 2D LiDAR and a barometer.</p>
-<p>Real data: the MIT Stata Center dataset (Fallon et al., IJRR 2013, CC BY 3.0). Compared against <a href="https://github.com/SteveMacenski/slam_toolbox">slam_toolbox</a>, <a href="https://github.com/introlab/rtabmap_ros">RTAB-Map</a>, <a href="https://github.com/PRBonn/kiss-icp">KISS-ICP</a> and StrataSLAM.</p>
+<p>Real data: the MIT Stata Center dataset (Fallon et al., IJRR 2013, CC BY 3.0). Compared against <a href="https://github.com/SteveMacenski/slam_toolbox">slam_toolbox</a>, <a href="https://github.com/introlab/rtabmap_ros">RTAB-Map</a> and <a href="https://github.com/PRBonn/kiss-icp">KISS-ICP</a>.</p>
 
 <footer>
   <a href="https://github.com/kaarima">Karima Boussetta</a> · INSAT, University of Carthage, Tunis<br>

@@ -8,33 +8,30 @@ Newest entry first. Each entry: what was done, decisions, what's next.
 - Next: retry the large Stata logs on a later day.
 
 ## 2026-12-17
-- Done: barometer noise and drift test (`eval/baro_sweep.py`, `mfslam_run_sim --baro-noise --baro-drift`; `docs/results.md` section 8) and time per scan (`timing.txt`).
+- Done: barometer noise and drift test (`eval/baro_sweep.py`, `mfslam_run_sim --baro-noise --baro-drift`; `docs/results.md` section 7) and time per scan (`timing.txt`).
 - Found: from 0.3 m of noise the 2 s vertical-speed slope crossed its threshold while level, so the tracker sat "between floors" and SLAM made almost no keyframes (lift building at 0.6 m: 45 % labels, 24 keyframes). On the stairs, 20 m/h of drift added up over the floors until the descent opened a new floor (0/5 sequences).
-- Fixed in `FloorTracker`: noise estimated while level, slope windows lengthened to keep their noise at a third of the thresholds; drift measured on each floor and taken out of dz; a transition that has not moved half a floor skips the landing wait. Tests `testNoisyBarometer`, `testDriftOnStairs`. Floor sequence right in every run up to 0.6 m and 50 m/h, both buildings; sections 1-7 unchanged at the default barometer (stairs map scores within 0.01).
+- Fixed in `FloorTracker`: noise estimated while level, slope windows lengthened to keep their noise at a third of the thresholds; drift measured on each floor and taken out of dz; a transition that has not moved half a floor skips the landing wait. Tests `testNoisyBarometer`, `testDriftOnStairs`. Floor sequence right in every run up to 0.6 m and 50 m/h, both buildings; sections 1-6 unchanged at the default barometer (stairs map scores within 0.01).
 - Run time: median 0.3 ms, mean 0.9 ms per scan on one core.
 - Reruns with the new tracker: Stata log identical (Real data run 50095939149: 0.110 m, 2-3-2). Gazebo, 5 seeds (Benchmark run 50095936844): 0.032 ± 0.004 m, 99.4 % labels, 0-1-2-0 in all 5, map 0.966 ± 0.006 (earlier 0.030 m, 99.5 %, 0.970); `docs/results.md` section 4 updated.
 - Next: Stata large logs when the download quota allows.
 
 ## 2026-12-16
 - Goal: a workshop paper (ROADMAP M6).
-- Done: Gazebo tour over 5 seeds per system (`seed` launch argument, `seeds` workflow input, `eval/aggregate_runs.py`; Benchmark run 49779606895). ATE RMSE mean ± sd: mfslam 0.030 ± 0.004 m, slam_toolbox 0.051 ± 0.003, RTAB-Map 0.91 ± 0.53 (single run earlier: 0.200, its best case), StrataSLAM 0.28 ± 0.09 with floor labels 55 ± 17 %.
+- Done: Gazebo tour over 5 seeds per system (`seed` launch argument, `seeds` workflow input, `eval/aggregate_runs.py`; Benchmark run 49779606895). ATE RMSE mean ± sd: mfslam 0.030 ± 0.004 m, slam_toolbox 0.051 ± 0.003, RTAB-Map 0.91 ± 0.53 (single run earlier: 0.200, its best case).
 - Done: real data pipeline for the MIT Stata Center logs (`eval/real/`, `core/tools/run_dataset.cpp`, `Real data` workflow). The PR2 has no barometer: height from the torso IMU with zero-velocity updates while the wheels are still. First log (2012-01-27-07-37-01, floors 2-3-2): the IMU height shows the lift rides (+5.19 m, -5.19 m).
 - Found: the floor tracker's slope summed t^2 on absolute stamps; with Unix time (~1.3e9 s) it lost all precision and never saw a floor change on logged data (the simulators start at t = 0). Fixed (times relative to the newest sample), with a test.
-- Done: Stata log 1 with the fix (Real data run 49785219890): mfslam ATE 0.110 m, floors 2-3-2 right; floor-unaware 2D SLAM 0.878 m, odometry 3.046 m (`docs/results.md` section 6). The two large logs failed on the Google Drive download quota.
-- Done: second building with a switchback stair (`mfslam_run_sim --stairs`, `eval/sim_benchmark.py --stairs`; `docs/results.md` section 7). Landings were taken for floors (7 floors); fixed with `landing_time` (15 s level before a stairs transition closes), with a test. 5 seeds: floor sequence right on all, labels 87.5 % online (98.3 % at refined arrival times), ATE 0.050 m; floor-unaware 2D SLAM 0.031 m here (stairwell walls stay in view, floors share a layout).
-- Done: StrataSLAM scored fairly (`eval/baselines/strataslam_post.py`; Benchmark run 49875618540). Its -1 floor state (between floors, and ~30 s checks on flat floors) keeps the last floor; its own same-level candidates applied as its offline join; its floor clouds placed by each floor's saved placement (they are kept in each floor's own frame), cut to the 0.2-1.5 m band and scored like mfslam's maps. 5 runs: ATE 0.31 ± 0.08 m, labels 87.5 ± 10.4 % (91.1 ± 6.3 % after its join), sequence right online in 4 of 5, map score 0.70 ± 0.10 (mfslam 0.97).
-- Found: our earlier "every run ended on a new level" for StrataSLAM was wrong; counting its -1 state as a wrong floor made its labels look worse (55 %) than its floor mistakes.
+- Done: Stata log 1 with the fix (Real data run 49785219890): mfslam ATE 0.110 m, floors 2-3-2 right; floor-unaware 2D SLAM 0.878 m, odometry 3.046 m (`docs/results.md` section 5). The two large logs failed on the Google Drive download quota.
+- Done: second building with a switchback stair (`mfslam_run_sim --stairs`, `eval/sim_benchmark.py --stairs`; `docs/results.md` section 6). Landings were taken for floors (7 floors); fixed with `landing_time` (15 s level before a stairs transition closes), with a test. 5 seeds: floor sequence right on all, labels 87.5 % online (98.3 % at refined arrival times), ATE 0.050 m; floor-unaware 2D SLAM 0.031 m here (stairwell walls stay in view, floors share a layout).
 - Next: the large Stata logs when Drive allows, cross-floor alignment, paper draft.
 
 ## 2026-12-15 (part 3)
-- Done: Gazebo baselines, StrataSLAM, 3D video setup (ROADMAP M5).
+- Done: Gazebo baselines, 3D video setup (ROADMAP M5).
   - Gazebo full tour (Benchmark run 49578646798): mfslam ATE 0.026 m, yaw 0.27 deg, floors 99.4 %, map 0.970 per floor; slam_toolbox 0.052 m, 2.80 deg, one merged map 0.960; RTAB-Map 0.200 m, merged map 0.563; wheel odometry 5.98 m. In this building slam_toolbox keeps its heading through the lift (shared outer walls, open platform); its cost is the merged map and no floor labels.
   - Tour fix: the room loop drove into a desk at (8-9, 3-5); leg moved to y = 5.5, and the tour stops with "tour STUCK" after 90 s without progress.
-  - 3D LiDAR on the Gazebo robot (`lidar3d:=true`, 16 rings, `/points`). Benchmark: one job per system, `systems` input; StrataSLAM built from its repository with its `ground_lidar` profile, plus wheel odometry prior and barometer.
-  - StrataSLAM (run 49602347457): ATE 0.163 m, yaw 0.47 deg, floors 69.1 %: right on the way up; after the ride down it put the robot 1.12 m below floor 0 and opened a new level (3), which its log proposes to join with floor 0 offline (`strataslam fuse`). Default settings, one run.
+  - 3D LiDAR on the Gazebo robot (`lidar3d:=true`, 16 rings, `/points`). Benchmark: one job per system, `systems` input.
   - `scripts/demo3d/`: rendered 3D video. `prepare.py` (plan from a simulator run), `scene.py` (Blender 4.0-4.5; EEVEE, or Cycles on the GPU with `--gpu 1`), `finish.py` (overlay, MP4), `render.sh` (one command). Tested here on stills and a 5 s clip (CPU); the full video is to be rendered on a GPU.
-- Found: the profile edit crashed because a YAML section whose keys are all commented out loads as None; Blender's Cycles add-on rejects any `--cycles...` option after `--`, so the GPU option is `--gpu`.
-- Not done: map score for StrataSLAM (its maps are 3D clouds; no 2D slicing yet); more than one run per Gazebo system.
+- Found: Blender's Cycles add-on rejects any `--cycles...` option after `--`, so the GPU option is `--gpu`.
+- Not done: more than one run per Gazebo system.
 - Next: render the 3D video on a GPU; paper figures from the benchmark outputs.
 
 ## 2026-12-15 (part 2)
@@ -47,10 +44,9 @@ Newest entry first. Each entry: what was done, decisions, what's next.
   - Demo: `scripts/render_demo.py`, `docs/media/floor_change_demo.mp4` (online map, floor and height, 10x).
   - Gazebo benchmark: RTAB-Map (2D LiDAR mode) added next to slam_toolbox. Its first full run on this version was still going at the time of this entry.
   - Write-up: `docs/results.md`, with the honest reading: the big gaps come from floor-unaware baselines.
-- Not done: StrataSLAM. It needs a 3D LiDAR or RGB-D camera; the robot has a 2D LiDAR. The steps to compare fairly are in `docs/results.md` (3D LiDAR on the Gazebo robot, StrataSLAM built in a benchmark job).
 - Found: KISS-ICP gives a different result every run with several threads; the baseline runs single-threaded.
 - Untested here: everything under `ros2/`, including the RTAB-Map launch (CI only).
-- Next: StrataSLAM comparison with a 3D LiDAR on the Gazebo robot, if wanted; paper figures from the benchmark outputs.
+- Next: paper figures from the benchmark outputs.
 
 ## 2026-12-15
 - Done: M5 item 1, evaluation scripts, with the map quality metric.
