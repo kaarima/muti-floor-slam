@@ -5,6 +5,10 @@ for robots that keep forgetting which floor they're on. relatable.
 2D LiDAR SLAM that works across floors and figures out which floor it's on, written from scratch in C++ with Eigen.
 ROS 2 Jazzy on top.
 
+[![3D demo: the robot rides the lift between floors and keeps one map per floor (click to watch, 38 s)](docs/media/multi_floor_slam_3d.jpg)](docs/media/multi_floor_slam_3d.mp4)
+
+*click the picture to watch the 3D demo (38 s)*
+
 ## the goals
 
 - my own scan matching (ICP) and pose-graph optimization (Gauss-Newton / Levenberg-Marquardt), 2D and 4-DoF
