@@ -157,7 +157,8 @@ class MfslamNode : public rclcpp::Node {
       std_msgs::msg::Int32 f;
       f.data = last_floor_;
       floor_pub_->publish(f);
-      RCLCPP_INFO(get_logger(), "now on floor %d", last_floor_);
+      RCLCPP_INFO(get_logger(), "now on floor %d (%d loop closures, %d cross-floor edges)", last_floor_,
+                  slam_->numLoopClosures(), slam_->numCrossFloorEdges());
     }
     if (slam_->keyframes().size() != published_keyframes_) publishPath(msg.header.stamp);
   }
@@ -241,7 +242,9 @@ class MfslamNode : public rclcpp::Node {
     std::ofstream g(dir + "/graph.txt");
     slam_->graph().save(g);
     res.success = saved == static_cast<int>(slam_->floors().size()) && static_cast<bool>(g);
-    res.message = "saved " + std::to_string(saved) + " floor map(s) and the pose graph to " + dir;
+    res.message = "saved " + std::to_string(saved) + " floor map(s) and the pose graph to " + dir + " (" +
+                  std::to_string(slam_->numLoopClosures()) + " loop closures, " +
+                  std::to_string(slam_->numCrossFloorEdges()) + " cross-floor edges)";
     RCLCPP_INFO(get_logger(), "%s", res.message.c_str());
   }
 

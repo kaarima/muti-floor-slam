@@ -172,12 +172,20 @@ deviation over the 5 runs (`eval/aggregate_runs.py`):
 | wheel odometry | 5.98 | 9.24 | 10.6 | | none | |
 
 mfslam's row is from Benchmark workflow run 50095936844 (commit 07ebccf, the
-floor tracker of section 7); the other systems' rows are from run 49779606895
+floor tracker of section 7, before floor-to-floor alignment); the other systems' rows are from run 49779606895
 (commit 54411b0). mfslam on that earlier run: 0.030 ± 0.004 m, max 0.091 m,
 yaw 0.43 deg, RPE 1.49 %, 99.5 % labels, map 0.970 ± 0.001. At Gazebo's
 barometer noise (2 Pa, about 0.17 m) the new tracker keeps the default
 windows; the difference is in the spread of Gazebo runs, except floor 2 of
 seed 1 (map score 0.934, the others 0.951-0.973).
+
+Rerun with floor-to-floor alignment (Benchmark run 50466766841, commit
+d6599ec): ATE 0.063, 0.031, 0.024, 0.027, 0.032 m (0.035 ± 0.016), max
+0.397, 0.117, 0.064, 0.110, 0.172 m, floors 0-1-2-0 in all 5 (99.4-99.5 %).
+Four runs are as good or better; seed 1 is worse (0.063 m, against 0.025 and
+0.037 m on the two earlier runs), more than the earlier run-to-run spread.
+Whether a wrong floor match caused it is not checked yet (the run's files
+could not be downloaded here); the table keeps the run before alignment.
 
 Per run, ATE RMSE (m): mfslam 0.037, 0.032, 0.036, 0.029, 0.027 (earlier
 run: 0.025, 0.032, 0.034, 0.031, 0.026);
