@@ -75,6 +75,23 @@ struct MultiFloorSlamParams {
   int grid_optimise_every = 20;   ///< optimise after this many new grid edges (without a loop closure)
   /// The first keyframes with a clear grid fix the grid direction (no edge).
   int grid_anchor_keyframes = 30;
+  /// Floor-to-floor alignment: walls that run through every floor (stairwell,
+  /// lift shaft, outer walls) look the same in the 2D scans of keyframes
+  /// stacked above each other. Every cross_floor_every-th keyframe is matched
+  /// against keyframes of the other floors within cross_floor_radius of its
+  /// estimate; a match adds an x, y, yaw edge between the two floors (no
+  /// height information). Without it floors are joined only through the
+  /// transitions, and their odometry error stays between them. Furniture
+  /// differs between floors, so the match needs a smaller inlier fraction
+  /// than a same-floor loop; the ambiguity test still applies. Turn it off
+  /// for buildings whose floors share no walls.
+  bool cross_floor_alignment = true;
+  int cross_floor_every = 5;
+  double cross_floor_radius = 1.0;               ///< m
+  double cross_floor_min_inlier_fraction = 0.6;  ///< of the query points
+  double cross_floor_sigma_xy = 0.1;             ///< m
+  double cross_floor_sigma_yaw = 0.02;           ///< rad
+  int cross_floor_optimise_every = 10;  ///< optimise after this many new cross-floor edges
 
   MultiFloorSlamParams();
 };
@@ -121,6 +138,8 @@ class MultiFloorSlam {
   int numGridEdges() const { return num_grid_edges_; }
   /// Transitions whose planar odometry was found wrong at fusion and dropped.
   int numTransitionFixes() const { return num_transition_fixes_; }
+  /// Floor-to-floor edges from shared walls (cross_floor_alignment).
+  int numCrossFloorEdges() const { return num_cross_floor_; }
   std::vector<FloorSummary> floors() const;
 
   /// Occupancy grid of one floor from its keyframes at their current estimates.
@@ -156,6 +175,8 @@ class MultiFloorSlam {
   /// Loop closure within the keyframe's floor. A match with a keyframe older
   /// than the current segment while fusion is pending fuses the segment.
   bool tryLoopClosure(int id, const PointCloud2& pts, LoopMode mode, bool register_keyframe = true);
+  /// Matches keyframe `id` against stacked keyframes of the other floors.
+  bool tryCrossFloor(int id, const PointCloud2& pts);
   void runOptimisation();
   void rebuildLocalMap();
   void addGridAnchor(int id);
@@ -207,6 +228,8 @@ class MultiFloorSlam {
   Eigen::Vector2d grid_sum_ = Eigen::Vector2d::Zero();
   int grid_anchors_ = 0;
   int num_grid_edges_ = 0;
+  int num_cross_floor_ = 0;
+  int cross_floor_since_opt_ = 0;
 };
 
 }  // namespace mfslam

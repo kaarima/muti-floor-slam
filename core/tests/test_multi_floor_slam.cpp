@@ -334,10 +334,66 @@ void testTurnRightAfterTheElevator() {
 
 }  // namespace
 
+/// Two identical floors; the wheel odometry jumps 0.4 m sideways during the
+/// lift ride (too large for the cabin's scan matching to take), and floor 1 is
+/// visited once, so no loop closure ties it to floor 0. Floor 1's keyframes
+/// keep the jump unless the floors are aligned through their shared walls.
+double floorOneError(bool cross_floor) {
+  const SegmentMap layout = SegmentMap::officeFloor();
+  const MultiFloorWorld world = MultiFloorWorld::identicalFloors(layout, 2, 3.0);
+  ScenarioBuilder b(Pose4D(1.0, 7.0, 0.0, 0.0), 20.0);
+  b.drive({20, 7}).drive({1, 7}).wait(3).elevator(3.0).wait(4);
+  b.drive({20, 7}).drive({1, 7}).wait(2);
+  const auto& truth = b.samples();
+  auto odom = wheelOdometry(truth, 3);
+  std::size_t jump = 0;
+  while (jump < truth.size() && truth[jump].pose.z() < 1.5) ++jump;
+  for (std::size_t i = jump; i < odom.size(); ++i) odom[i] = SE2(0.0, 0.4, 0.0) * odom[i];
+  BarometerConfig baro;
+  baro.seed = 3;
+  const auto alt = simulateBarometer(truth, baro);
+
+  MultiFloorSlamParams p;
+  p.slam.initial_pose = truth.front().pose.planar();
+  p.cross_floor_alignment = cross_floor;
+  MultiFloorSlam slam(p);
+  LidarConfig lidar;
+  lidar.range_noise_std = 0.02;
+  std::vector<std::size_t> kf_sample;
+  for (std::size_t i = 0; i < truth.size(); ++i) {
+    slam.processAltitude(truth[i].t, alt[i]);
+    if (i % 2 != 0) continue;
+    lidar.seed = 300000 + i;
+    const std::size_t before = slam.keyframes().size();
+    slam.processScan(truth[i].t, simulateScan(world, truth[i].pose, lidar), odom[i]);
+    if (slam.keyframes().size() > before) kf_sample.push_back(i);
+  }
+  double se = 0;
+  int n = 0;
+  for (std::size_t k = 0; k < kf_sample.size(); ++k) {
+    const auto& node = slam.graph().node(static_cast<int>(k));
+    if (node.floor != 1) continue;
+    se += (node.pose.translation().head<2>() - truth[kf_sample[k]].pose.translation().head<2>()).squaredNorm();
+    ++n;
+  }
+  const double rmse = n > 0 ? std::sqrt(se / n) : 1e9;
+  std::cout << "cross-floor alignment " << (cross_floor ? "on" : "off") << ": floor 1 xy RMSE " << rmse << " m, "
+            << slam.numCrossFloorEdges() << " cross-floor edges\n";
+  return rmse;
+}
+
+void testCrossFloorAlignment() {
+  const double off = floorOneError(false);
+  const double on = floorOneError(true);
+  CHECK(off > 0.25);
+  CHECK(on < 0.1);
+}
+
 int main() {
   testThreeIdenticalFloors();
   testFusionAfterOdometryLoss();
   testHeightDuringTheElevatorRide();
   testTurnRightAfterTheElevator();
+  testCrossFloorAlignment();
   TEST_MAIN_END();
 }

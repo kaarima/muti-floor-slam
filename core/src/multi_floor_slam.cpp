@@ -195,9 +195,57 @@ void MultiFloorSlam::addKeyframe(double t, const LaserScan& scan, const PointClo
   } else {
     fd.detector.addAndDetect(id, pts, pose_.planar());
   }
-  // Without loop closures (a floor visited once), the grid edges still need
-  // an optimisation to act.
-  if (grid_edges_since_opt_ >= p_.grid_optimise_every) runOptimisation();
+  // Floor-to-floor alignment through shared walls. Not while the segment is
+  // waiting to be fused into its floor's map (its position is not known yet).
+  if (p_.cross_floor_alignment && !fusion_pending_ && floors_.size() > 1 &&
+      (after_transition || id % std::max(1, p_.cross_floor_every) == 0) && tryCrossFloor(id, pts))
+    ++cross_floor_since_opt_;
+  // Without loop closures (a floor visited once), the grid and cross-floor
+  // edges still need an optimisation to act.
+  if (grid_edges_since_opt_ >= p_.grid_optimise_every || cross_floor_since_opt_ >= p_.cross_floor_optimise_every) {
+    cross_floor_since_opt_ = 0;
+    runOptimisation();
+  }
+}
+
+bool MultiFloorSlam::tryCrossFloor(int id, const PointCloud2& pts) {
+  const Pose4D& me = graph_.node(id).pose;
+  const int my_floor = graph_.node(id).floor;
+  // Nearest keyframe of every other floor within the radius.
+  std::vector<std::pair<double, int>> cands;
+  for (const auto& [floor, fd] : floors_) {
+    if (floor == my_floor) continue;
+    double best = p_.cross_floor_radius;
+    int best_k = -1;
+    for (int k : fd.keyframe_ids) {
+      const double d = (graph_.node(k).pose.planar().translation() - me.planar().translation()).norm();
+      if (d <= best) {
+        best = d;
+        best_k = k;
+      }
+    }
+    if (best_k >= 0) cands.emplace_back(best, best_k);
+  }
+  std::sort(cands.begin(), cands.end());
+  LoopDetectorParams lp = p_.slam.loop;
+  lp.min_inlier_fraction = p_.cross_floor_min_inlier_fraction;
+  for (const auto& [d, k] : cands) {
+    const SE2 guess = graph_.node(k).pose.planar().between(me.planar());
+    const auto v = verifyLoop(pts, keyframes_[k].points, guess, lp);
+    if (!v) continue;
+    // Within the radius the estimate is already close: a large correction is
+    // a wrong match (a similar wall elsewhere), not drift.
+    const SE2 corr = guess.between(v->transform);
+    if (corr.translation().norm() > p_.cross_floor_radius || std::abs(corr.theta()) > 0.1) continue;
+    // x, y and yaw from the scans; z stays as it is (no information).
+    const Pose4D rel(v->transform, me.z() - graph_.node(k).pose.z());
+    Matrix4d info = information4D(p_.cross_floor_sigma_xy, 1.0, p_.cross_floor_sigma_yaw);
+    info(2, 2) = 1e-9;
+    graph_.addEdge(k, id, rel, info, EdgeType::InterFloor);
+    ++num_cross_floor_;
+    return true;
+  }
+  return false;
 }
 
 void MultiFloorSlam::addGridAnchor(int id) {

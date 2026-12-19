@@ -2,7 +2,7 @@
 // open benchmark format, e.g. a real robot log exported by
 // eval/real/stata_export.py:
 //
-//   mfslam_run_dataset DATASET_DIR OUTPUT_DIR [--slam2d] [--no-grid] [--no-loops]
+//   mfslam_run_dataset DATASET_DIR OUTPUT_DIR [--slam2d] [--no-grid] [--no-cross-floor] [--no-loops]
 //                      [--max-range M] [--altitude FILE]
 //
 //   DATASET_DIR/scans.txt      "t angle_min angle_increment ranges..." (0 = no return)
@@ -55,12 +55,14 @@ std::map<long, SE2> readTum(const fs::path& path) {
 
 int main(int argc, char** argv) {
   std::vector<std::string> args;
-  bool grid_prior = true, loops = true, slam2d = false;
+  bool grid_prior = true, cross_floor = true, loops = true, slam2d = false;
   double max_range = 30.0;
   std::string altitude_file = "barometer.txt";
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
-    if (a == "--no-grid")
+    if (a == "--no-cross-floor")
+      cross_floor = false;
+    else if (a == "--no-grid")
       grid_prior = false;
     else if (a == "--no-loops")
       loops = false;
@@ -74,7 +76,7 @@ int main(int argc, char** argv) {
       args.push_back(a);
   }
   if (args.size() != 2) {
-    std::cerr << "usage: mfslam_run_dataset DATASET_DIR OUTPUT_DIR [--slam2d] [--no-grid] [--no-loops] "
+    std::cerr << "usage: mfslam_run_dataset DATASET_DIR OUTPUT_DIR [--slam2d] [--no-grid] [--no-cross-floor] [--no-loops] "
                  "[--max-range M] [--altitude FILE]\n";
     return 2;
   }
@@ -98,6 +100,7 @@ int main(int argc, char** argv) {
 
   MultiFloorSlamParams params;
   params.grid_prior = grid_prior;
+  params.cross_floor_alignment = cross_floor;
   params.slam.enable_loop_closure = loops;
   MultiFloorSlam slam(params);
   Slam2DParams p2d;
@@ -169,7 +172,7 @@ int main(int argc, char** argv) {
   }
   std::cout << used << " scans (" << t_last - t_first << " s), " << slam.keyframes().size() << " keyframes, "
             << slam.floors().size() << " floors, " << slam.numLoopClosures() << " loop closures, "
-            << slam.numGridEdges() << " grid edges; written to " << out.string() << "\n";
+            << slam.numGridEdges() << " grid edges, " << slam.numCrossFloorEdges() << " cross-floor edges; written to " << out.string() << "\n";
   for (const auto& e : slam.floorEvents())
     std::cout << "  floor change " << e.from_floor << " -> " << e.to_floor << " at " << std::fixed
               << std::setprecision(1) << e.t_start - t_first << ".." << e.t_end - t_first << " s, dz "

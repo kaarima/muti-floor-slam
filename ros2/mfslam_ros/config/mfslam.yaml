@@ -34,6 +34,9 @@ mfslam:
     relocalization_radius: 4.0
     odom_sigma_xy: 0.02
     odom_sigma_theta: 0.005
+    # Align floors with each other through walls they share (stairwell, lift shaft,
+    # outer walls). Turn off if the floors have no walls in common.
+    cross_floor_alignment: true
 
     # Floor changes (barometer)
     min_floor_height_change: 1.5

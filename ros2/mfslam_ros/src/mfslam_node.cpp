@@ -74,6 +74,7 @@ class MfslamNode : public rclcpp::Node {
     params_.local_map_radius = declare_parameter<double>("local_map_radius", params_.local_map_radius);
     params_.relocalization_radius = declare_parameter<double>("relocalization_radius", params_.relocalization_radius);
     params_.max_icp_correction = declare_parameter<double>("max_icp_correction", params_.max_icp_correction);
+    params_.cross_floor_alignment = declare_parameter<bool>("cross_floor_alignment", params_.cross_floor_alignment);
     params_.floor.min_floor_dz = declare_parameter<double>("min_floor_height_change", params_.floor.min_floor_dz);
     params_.floor.level_tolerance = declare_parameter<double>("floor_level_tolerance", params_.floor.level_tolerance);
     params_.floor.v_start = declare_parameter<double>("floor_vertical_speed_start", params_.floor.v_start);

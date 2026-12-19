@@ -2,11 +2,12 @@
 // writes everything the evaluation scripts need, so the whole pipeline
 // (SLAM -> eval/evaluate.py -> eval/map_quality.py) runs without ROS:
 //
-//   mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid] [--no-loops] [--slam2d] [--save-scans] [--identical] [--stairs]
+//   mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid] [--no-cross-floor] [--no-loops] [--slam2d] [--save-scans] [--identical] [--stairs]
 //                  [--baro-noise SIGMA_M] [--baro-drift M_PER_HOUR] [--fixed-windows]
 //
 // Variants for comparison:
 //   --no-grid     mfslam without the building grid heading prior
+//   --no-cross-floor  mfslam without floor-to-floor alignment through shared walls
 //   --no-loops    mfslam without loop closure
 //   --slam2d      the single-floor Slam2D pipeline on the whole tour: a 2D
 //                 SLAM that does not know about floors (one map, maps/map.yaml)
@@ -60,7 +61,7 @@ using namespace mfslam::sim;
 
 int main(int argc, char** argv) {
   std::vector<std::string> args;
-  bool grid_prior = true, loops = true, slam2d = false, save_scans = false, identical = false, stairs = false,
+  bool grid_prior = true, cross_floor = true, loops = true, slam2d = false, save_scans = false, identical = false, stairs = false,
        fixed_windows = false;
   BarometerConfig baro;
   for (int i = 1; i < argc; ++i) {
@@ -73,7 +74,9 @@ int main(int argc, char** argv) {
         baro.drift_rate = v / 3600.0;
     } else if (a == "--fixed-windows") {
       fixed_windows = true;
-    } else if (a == "--no-grid")
+    } else if (a == "--no-cross-floor")
+      cross_floor = false;
+    else if (a == "--no-grid")
       grid_prior = false;
     else if (a == "--no-loops")
       loops = false;
@@ -89,7 +92,7 @@ int main(int argc, char** argv) {
       args.push_back(a);
   }
   if (args.empty()) {
-    std::cerr << "usage: mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid] [--no-loops] [--slam2d] [--save-scans] [--identical] [--stairs] "
+    std::cerr << "usage: mfslam_run_sim OUTPUT_DIR [SEED] [--no-grid] [--no-cross-floor] [--no-loops] [--slam2d] [--save-scans] [--identical] [--stairs] "
                  "[--baro-noise SIGMA_M] [--baro-drift M_PER_HOUR] [--fixed-windows]\n";
     return 2;
   }
@@ -120,6 +123,7 @@ int main(int argc, char** argv) {
 
   MultiFloorSlamParams params;
   params.grid_prior = grid_prior;
+  params.cross_floor_alignment = cross_floor;
   params.floor.adaptive_windows = !fixed_windows;
   params.slam.enable_loop_closure = loops;
   MultiFloorSlam slam(params);  // map frame = first pose
@@ -222,7 +226,7 @@ int main(int argc, char** argv) {
   }
   std::cout << truth.back().t << " s simulated, " << slam.keyframes().size() << " keyframes, "
             << slam.floors().size() << " floors, " << slam.numLoopClosures() << " loop closures, "
-            << slam.numGridEdges() << " grid edges; written to "
+            << slam.numGridEdges() << " grid edges, " << slam.numCrossFloorEdges() << " cross-floor edges; written to "
             << out.string() << "\n";
   return 0;
 }
