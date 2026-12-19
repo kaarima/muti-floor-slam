@@ -72,3 +72,6 @@ echo "== mfslam"
 echo "== mfslam without the building-grid heading prior"
 "$root/build/mfslam_run_dataset" "$out/data" "$out/mfslam_no_grid" --altitude altitude_imu.txt --no-grid \
   && ev "$out/mfslam_no_grid" && floorseq "$out/mfslam_no_grid"
+echo "== mfslam without floor-to-floor alignment"
+"$root/build/mfslam_run_dataset" "$out/data" "$out/mfslam_no_cross" --altitude altitude_imu.txt --no-cross-floor \
+  && ev "$out/mfslam_no_cross" && floorseq "$out/mfslam_no_cross"

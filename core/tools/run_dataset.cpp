@@ -171,7 +171,8 @@ int main(int argc, char** argv) {
       return 1;
   }
   std::cout << used << " scans (" << t_last - t_first << " s), " << slam.keyframes().size() << " keyframes, "
-            << slam.floors().size() << " floors, " << slam.numLoopClosures() << " loop closures, "
+            << slam.floors().size() << " floors, " << slam.numLoopClosures() << " loop closures ("
+            << slam.numRelocalizations() << " rejoining a floor map), "
             << slam.numGridEdges() << " grid edges, " << slam.numCrossFloorEdges() << " cross-floor edges; written to " << out.string() << "\n";
   for (const auto& e : slam.floorEvents())
     std::cout << "  floor change " << e.from_floor << " -> " << e.to_floor << " at " << std::fixed
