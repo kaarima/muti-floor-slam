@@ -64,22 +64,23 @@ ros2 service call /mfslam/save_maps std_srvs/srv/Trigger   # PGM + YAML per floo
 node inputs: `scan` (LaserScan), TF `odom -> base_link` (wheel odometry or an EKF fusing wheels + IMU),
 `pressure` (FluidPressure, optional; without it the node maps a single floor).
 outputs: TF `map -> odom` (z = floor height), `map` (current floor), `floor_<id>/map` (all floors, stacked),
-`mfslam/floor`, `mfslam/keyframes`. Parameters: `config/mfslam.yaml` (`floor_adaptive_windows`: slope windows that grow with the barometer noise, on by default).
+`mfslam/floor`, `mfslam/keyframes`. Parameters: `config/mfslam.yaml` (`floor_adaptive_windows`: slope windows that grow with the barometer noise; `cross_floor_alignment`: floors aligned through shared walls, turn it off if the floors share none; both on by default).
 CI builds the package in the `ros:jazzy` container and runs the demo end to end.
 
 ## what works so far
 
 - single-floor 2D SLAM (`mfslam::Slam2D`): ICP scan-to-map tracking, Scan Context loop closure, robust pose-graph back-end, occupancy grid export (ROS map_server format)
-- multi-floor SLAM (`mfslam::MultiFloorSlam`): barometric floor-change detection (elevator / stairs), one 4-DoF (x, y, z, yaw) pose graph for the whole building, a map per floor, relocalisation and fusion when coming back to a floor
+- multi-floor SLAM (`mfslam::MultiFloorSlam`): barometric floor-change detection (elevator / stairs), one 4-DoF (x, y, z, yaw) pose graph for the whole building, a map per floor, relocalisation and fusion when coming back to a floor, floors aligned with each other through the walls they share (stairwell, lift shaft, outer walls)
 - works on a simulated building with three identical floors: right floor for every keyframe, no mix-ups, 3-5 cm error
 - floor identification (`mfslam::FloorIdentifier`): "which floor am I on?" for a kidnapped robot, from appearance + elevator/stairs height changes. On identical floors it stays honestly unsure until the height changes settle it
 - ~2-4 cm trajectory error on the synthetic office floor, with wheel odometry that drifts ~2 m
-- 3-floor simulated building, 5 seeds: 1.6 cm trajectory error, every floor map scores 0.96+ against the true walls, right floor 99.4 % of the time
+- 3-floor simulated building, 5 seeds: 1.5 cm trajectory error, every floor map scores 0.96+ against the true walls, right floor 99.4 % of the time
 - kidnapped robot on identical floors: never confidently wrong, right as soon as the lift rides make it knowable
 - my solver hits the same optimum as an independent scipy solver on the standard g2o datasets
 - Gazebo, full 3-floor tour, 5 runs: 3.2 cm error, right floor 99.4 %, one map per floor (0.97); slam_toolbox 5.1 cm with one merged map, RTAB-Map 91 cm
-- 4-floor building with a switchback stair and uneven floor heights: floor sequence right in every run (5 cm error). a plain 2D SLAM tracks better here (3.1 cm), because the stairwell stays in view the whole climb. still working on that one
+- 4-floor building with a switchback stair and uneven floor heights: floor sequence right in every run, 2.9 cm error, floor maps 0.97. a plain 2D SLAM got 3.1 cm here and beat my first version (5 cm), until the floors were aligned with each other through their shared walls
 - real data, MIT Stata Center (PR2, lift rides 2-3-2, height from the IMU since there's no barometer): 11 cm error and the right floors; a floor-unaware 2D SLAM 88 cm
+- a longer Stata log (25 min, an 18 m lift ride to floor 6 and back): floors right, but the position on the way back is off by 6-10 m (a floor-unaware 2D SLAM 33 m). still working on that one
 - noisy or drifting barometer: the floor tracker measures its own barometer's noise and drift and adjusts. floors stay right up to 0.6 m of noise and 50 m/h of drift (the fixed-window version broke from 0.45 m and 20 m/h)
 - fast: ~0.3 ms per scan on one core
 

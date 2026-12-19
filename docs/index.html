@@ -251,7 +251,7 @@
 <ol class="steps">
   <li><b>Track the floor.</b> The floor tracker watches the height from the barometer (or the IMU on robots without one) and spots each lift ride or stair climb. It measures how noisy and how drifty its own barometer is and adapts to it.</li>
   <li><b>Match scans on the current floor only.</b> ICP scan matching runs against the map of the floor the robot is on, so floors never get mixed. Each floor has its own loop detector (Scan Context).</li>
-  <li><b>Keep the whole building in one pose graph.</b> Every keyframe sits in a single 4-DoF graph (x, y, z, yaw). Floor changes become edges between floors, and a building-grid heading prior keeps each floor straight after a lift ride.</li>
+  <li><b>Keep the whole building in one pose graph.</b> Every keyframe sits in a single 4-DoF graph (x, y, z, yaw). Floor changes become edges between floors, and a building-grid heading prior keeps each floor straight after a lift ride. Walls that run through every floor (the stairwell, the lift shaft, the outer walls) tie the floors to each other, so they stay stacked.</li>
   <li><b>Come back and reuse.</b> When the robot returns to a floor it already knows, it relocalises in that floor's map and keeps building it, instead of starting a new one.</li>
 </ol>
 <p>The output is a floor label at every moment and one occupancy map per floor, saved in the standard ROS <code>map_server</code> format. It runs at about 0.3 ms per scan on one CPU core.</p>
@@ -304,7 +304,7 @@
 <div>
   <ul>
     <li><b>Simulation plus one real log.</b> Everything was tested in simulation (a fast C++ simulator and Gazebo) and on one public real log (MIT Stata Center). It has not been run on a physical robot yet.</li>
-    <li><b>Stairs are harder.</b> In a 4-floor building with a switchback stair it gets the floor sequence right in every run (5 cm error), but a plain 2D SLAM tracks better there (3.1 cm), because the stairwell stays in view during the whole climb.</li>
+    <li><b>Stairs.</b> In a 4-floor building with a switchback stair it gets the floor sequence right in every run with 2.9 cm error. The first version only joined floors through the stair climb and got 5 cm, behind a plain 2D SLAM (3.1 cm); aligning the floors through their shared walls fixed that.</li>
     <li><b>The baselines don't know about floors.</b> In this Gazebo building slam_toolbox keeps its heading through the lift and tracks well; what it lacks is floor labels and a map per floor. The gap is about floor awareness, not better scan matching.</li>
   </ul>
 </div>

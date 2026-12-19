@@ -13,6 +13,7 @@ the 3-floor building: floors 0 -> 1 -> 2 -> 0 by lift; with --stairs the
                   closure), not aware of floors: one map for the whole building
   mfslam_noloops  mfslam without loop closure
   mfslam_nogrid   mfslam without the building grid heading prior
+  mfslam_nocross  mfslam without floor-to-floor alignment through shared walls
   mfslam          full system
 
 Trajectory: planar ATE after alignment (x, y, yaw; floor-unaware systems have
@@ -30,13 +31,14 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SYSTEMS = ['odometry', 'kiss_icp', 'slam2d', 'mfslam_noloops', 'mfslam_nogrid', 'mfslam']
+SYSTEMS = ['odometry', 'kiss_icp', 'slam2d', 'mfslam_noloops', 'mfslam_nogrid', 'mfslam_nocross', 'mfslam']
 LABEL = {
     'odometry': 'Wheel odometry',
     'kiss_icp': 'KISS-ICP (LiDAR odometry)',
     'slam2d': '2D SLAM, floor-unaware (ours, single map)',
     'mfslam_noloops': 'mfslam without loop closure',
     'mfslam_nogrid': 'mfslam without grid prior',
+    'mfslam_nocross': 'mfslam without floor-to-floor alignment',
     'mfslam': 'mfslam (full)',
 }
 
@@ -83,7 +85,8 @@ def run_system(system, seed, base, build, scans_dir, world=()):
     walls = sorted(os.path.join(scans_dir, 'walls', w) for w in os.listdir(os.path.join(scans_dir, 'walls')))
     sim = os.path.join(build, 'mfslam_run_sim')
     if system.startswith('mfslam'):
-        extra = {'mfslam': [], 'mfslam_nogrid': ['--no-grid'], 'mfslam_noloops': ['--no-loops']}[system]
+        extra = {'mfslam': [], 'mfslam_nogrid': ['--no-grid'], 'mfslam_noloops': ['--no-loops'],
+                 'mfslam_nocross': ['--no-cross-floor']}[system]
         run([sim, d, str(seed)] + extra + list(world))
         res = evaluate(d, floors=True)
         refined = evaluate(d, floors=True, floors_file='floors_refined.csv', name='planar_refined')
